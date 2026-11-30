@@ -27,6 +27,7 @@ interface VersionsFile {
   readonly hookRevs: Readonly<Record<string, string>>;
   readonly versionUrl: string | null;
   readonly workspaceSettings: Readonly<Record<string, unknown>>;
+  readonly pipelineSkips?: Readonly<Record<string, boolean | readonly string[]>>;
 }
 
 /** Resolves to <package root>/versions.json from both src/ and dist/. */
@@ -188,3 +189,7 @@ export const VERSION_URL: string | undefined = FILE.versionUrl ?? undefined;
  * anything else a package adds are its own.
  */
 export const WORKSPACE_SETTINGS: Readonly<Record<string, unknown>> = FILE.workspaceSettings;
+
+/** Steps skipped in a pipeline; see `isCI` and `skipsInPipeline` in lib/ci.ts. */
+export const PIPELINE_SKIPS: Readonly<Record<string, boolean | readonly string[]>> =
+  FILE.pipelineSkips ?? {};

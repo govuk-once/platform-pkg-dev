@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bold, dim, error, fail, green, ok, step } from '../lib/log.js';
-import { CONFIG_FILE } from '../lib/pre-commit.js';
-import { resolvePreCommit } from '../lib/pre-commit-bin.js';
+import { isCI, pipelineSkip } from '../lib/ci.js';
+import { packageDirWithinRepo } from '../lib/git.js';
+import { CONFIG_FILE, EXTEND_FILE, renderConfig } from '../lib/pre-commit.js';
+import { installPreCommit, resolvePreCommit } from '../lib/pre-commit-bin.js';
 import { runSync } from './sync.js';
 import type { RunContext } from './run.js';
 
@@ -63,14 +66,26 @@ async function runStage(
     return 0;
   }
 
-  const bin = resolvePreCommit(context.cwd);
+  // A pipeline skips `hooks install`, so it has no local pre-commit yet: install
+  // the pinned one here rather than fail.
+  const bin = resolvePreCommit(context.cwd) ?? (isCI() ? installPreCommit(context.cwd) : undefined);
   if (bin === undefined) {
     error(`pre-commit is not installed — run \`dev hooks install\` to set it up.`);
     return 1;
   }
 
+  // The config is gitignored and derived, so a pipeline's checkout has none and
+  // its read-only `dev sync` will not write one. Generating it changes nothing tracked.
   if (!existsSync(join(context.cwd, CONFIG_FILE))) {
-    fail(`${context.cwd} has no ${CONFIG_FILE}.`, 'Run `dev sync` to generate it.');
+    if (!isCI()) fail(`${context.cwd} has no ${CONFIG_FILE}.`, 'Run `dev sync` to generate it.');
+    const extend = existsSync(join(context.cwd, EXTEND_FILE))
+      ? await readFile(join(context.cwd, EXTEND_FILE), 'utf8')
+      : undefined;
+    await writeFile(
+      join(context.cwd, CONFIG_FILE),
+      await renderConfig(extend, packageDirWithinRepo(context.cwd)),
+      'utf8',
+    );
   }
 
   // Before pre-commit, not inside it: pre-commit parses the config once at
@@ -86,7 +101,15 @@ async function runStage(
   const args = ['run', '--hook-stage', stage];
   if (!argv.includes('--changed')) args.push('--all-files');
 
-  const result = spawnSync(bin, args, { stdio: 'inherit', cwd: context.cwd });
+  const skip = pipelineSkip();
+  if (isCI() && skip !== undefined && skip !== '')
+    step(`CI: skipping ${skip.split(',').join(', ')}`);
+
+  const result = spawnSync(bin, args, {
+    stdio: 'inherit',
+    cwd: context.cwd,
+    env: skip === undefined ? process.env : { ...process.env, SKIP: skip },
+  });
 
   if (result.error !== undefined) {
     error(`Failed to run pre-commit: ${result.error.message}`);
