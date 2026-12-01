@@ -25,9 +25,9 @@ export type LocalResourceSharedEnv = Record<string, string>;
 /**
  * `sam:migrator` metadata: a Lambda `dev sam:start` invokes once, after the local
  * databases are up and before the API starts (and `dev sam:migrate` re-runs).
- * Give it `sam:source-entry` too, like any local Lambda. `true` takes the defaults.
+ * A NodejsFunction runs from its own entry; give any other Lambda
+ * `sam:source-entry` too. `true` takes the defaults.
  *
- *   migrator.node.addMetadata('sam:source-entry', 'src/migrations/migrate.handler.ts');
  *   migrator.node.addMetadata('sam:migrator', {
  *     environment: { DB_HOST: 'sam-dsql-emulator' },
  *   });

@@ -112,12 +112,25 @@ function asStringList(value: unknown, hookId: string, field: string): string[] {
 }
 
 /** The first of the master's own dev hooks; package repos are inserted before it. */
-const FIRST_DEV_HOOK = 'dev-format';
+const FIRST_DEV_HOOK = 'dev-bruno';
 
 function repoHasHook(repo: unknown, id: string): boolean {
   if (!isMap(repo)) return false;
   const hooks = repo.get('hooks');
   return isSeq(hooks) && hooks.items.some((hook) => isMap(hook) && hook.get('id') === id);
+}
+
+/** Drops a hook from whichever repo holds it. */
+function removeHook(doc: Document, id: string): void {
+  const repos = doc.get('repos');
+  if (!isSeq(repos)) return;
+  for (const repo of repos.items) {
+    if (!isMap(repo)) continue;
+    const hooks = repo.get('hooks');
+    if (!isSeq(hooks)) continue;
+    const at = hooks.items.findIndex((hook) => isMap(hook) && hook.get('id') === id);
+    if (at !== -1) hooks.items.splice(at, 1);
+  }
 }
 
 /** Indexes every hook in the document by its id, so overrides can find it. */
@@ -165,7 +178,7 @@ export function applyExtend(doc: Document, extend: unknown): string[] {
       if (!Array.isArray(value)) {
         throw new ExtendError(`${EXTEND_FILE}: "repos" must be a list of hook repos.`);
       }
-      // Ahead of the dev-format / dev-lint / dev-typecheck / dev-test block, not
+      // Ahead of the dev-bruno / dev-format / dev-lint / dev-typecheck / dev-test block, not
       // after it: pre-commit runs hooks in file order, so files a package hook
       // generates are then formatted and linted in the same commit.
       const nodes = value.map((repo) => doc.createNode(repo));
@@ -264,6 +277,9 @@ export async function renderDetachedConfig(): Promise<string> {
     hook.set('entry', entry);
     hook.set('id', id.replace('dev-', ''));
   }
+
+  // dev-bruno is the dev CLI's own generator, with no standalone tool to run instead.
+  removeHook(doc, 'dev-bruno');
 
   return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
 }

@@ -73,6 +73,10 @@ export class SAMLocalAspect implements IAspect {
     if (process.env['SAM_LOCAL'] !== 'true') return;
 
     if (node instanceof LambdaFunction) {
+      // SAM's Lambda images run on Docker's own architecture; an arm64 function
+      // does not run under the x86_64 Linux VM SAM uses, so locally every
+      // function takes the default.
+      (node.node.defaultChild as CfnFunction).addPropertyDeletionOverride('Architectures');
       this.wrapLambda(node);
     }
 
@@ -183,16 +187,21 @@ export class SAMLocalAspect implements IAspect {
   }
 
   private wrapLambda(node: LambdaFunction) {
-    const samSourceEntry = node.node.metadata.find((m) => m.type === 'sam:source-entry')?.data;
+    // An explicit sam:source-entry wins; otherwise a NodejsFunction's own entry,
+    // recorded by capture-entries as it was constructed.
+    const entry =
+      node.node.metadata.find((m) => m.type === 'sam:source-entry')?.data ??
+      node.node.metadata.find((m) => m.type === 'sam:nodejs-entry')?.data;
 
-    if (!samSourceEntry) return;
+    if (typeof entry !== 'string' || entry === '') return;
+    const samSourceEntry = this.repoRelative(entry, node);
 
     const cfn = node.node.defaultChild as CfnFunction;
     const s3 = this.getSharedS3(Stack.of(node));
     const assetPath = this.getWrapperAssetPath(Stack.of(node));
     const env: Record<string, string> = {
       ...this.sharedEnv,
-      TARGET_HANDLER: samSourceEntry as string,
+      TARGET_HANDLER: samSourceEntry,
       AWS_ENDPOINT_URL_DYNAMODB: 'http://localstack:4566',
       AWS_ENDPOINT_URL_SQS: 'http://localstack:4566',
       AWS_ENDPOINT_URL_S3: 'http://localstack:4566',
@@ -240,6 +249,25 @@ export class SAMLocalAspect implements IAspect {
         ? {}
         : { 'sam:migrator': { event: migrator.event ?? {}, order: migrator.order ?? 0 } }),
     };
+  }
+
+  /**
+   * The handler's path from the repo root, which is what the container mounts as
+   * /var/task: an absolute entry (e.g. path.join(REPO_ROOT, ...)) has the repo
+   * root stripped; a relative one is already from it.
+   */
+  private repoRelative(entry: string, node: LambdaFunction): string {
+    if (!path.isAbsolute(entry)) return entry;
+    // Real paths on both sides, so a symlinked checkout (or macOS's /var ->
+    // /private/var) does not look like a file outside the repo.
+    const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync(p) : p);
+    const relative = path.relative(real(this.repoRoot), real(entry));
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new Error(
+        `${node.node.path}: handler ${entry} is outside the repo root ${this.repoRoot}, so the SAM container cannot see it.`,
+      );
+    }
+    return relative.split(path.sep).join('/');
   }
 
   private getWrapperAssetPath(stack: Stack) {

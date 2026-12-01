@@ -340,10 +340,15 @@ listed in `pnpm-workspace.yaml`. Add a handler dependency there, not at the root
 pnpm --filter ./src add zod
 ```
 
-1. **CDK Aspect** (`SAMLocalAspect` from `@govuk-connect/dev/sam`) — intercepts
-   Lambda functions tagged with `sam:source-entry` metadata and redirects them to
-   the esbuild wrapper. Also collects DynamoDB table definitions for local
-   provisioning.
+1. **CDK Aspect** (`SAMLocalAspect` from `@govuk-connect/dev/sam`) — redirects
+   each local Lambda to the esbuild wrapper: every `NodejsFunction`, from its own
+   `entry`, and any other function with `sam:source-entry` metadata (which also
+   overrides a `NodejsFunction`'s entry). Entries may be absolute, e.g.
+   `path.join(REPO_ROOT, 'src/routes/thing/thing.handler.ts')` - the repo root is
+   stripped, since the container mounts it as `/var/task`. Locally every Lambda
+   also drops its `architecture` (e.g. `ARM_64`) for the default x86_64, which is
+   what SAM's Docker images run; deploys keep it. Also collects DynamoDB table
+   definitions for local provisioning.
 
 2. **esbuild wrapper** (`.sam/wrapper.mjs`) — bundles your TypeScript handler on
    the fly inside the Lambda container. Caches by mtime so only changed files
@@ -382,10 +387,9 @@ response) stops the start. `dev sam:migrate` re-runs them against the running st
 
 ```ts
 const migrator = new NodejsFunction(this, 'Migrator', {
-  entry: 'src/migrations/migrate.handler.ts',
+  entry: path.join(REPO_ROOT, 'src/migrations/migrate.handler.ts'),
   environment: { DB_HOST: cluster.attrEndpoint, DB_NAME: 'postgres' }, // the deployed values
 });
-migrator.node.addMetadata('sam:source-entry', 'src/migrations/migrate.handler.ts');
 migrator.node.addMetadata('sam:migrator', {
   event: { direction: 'up' }, // optional, default {}
   order: 0, // optional; lower runs first, ties by logical id
@@ -433,5 +437,7 @@ out, run `dev sam:stop` then `dev sam:start` again.
 **esbuild not found** — ensure `esbuild` and `@esbuild/linux-x64` are in your
 `devDependencies`. Run `dev sync` to add them.
 
-**Handler not found** — check that the `sam:source-entry` metadata on your Lambda
-matches the actual file path relative to the package root (e.g. `src/sam/dynamo.handler.ts`).
+**Handler not found** — check that the `NodejsFunction` `entry` (or `sam:source-entry`
+metadata) points at the real file, inside the repo root (e.g. `src/sam/dynamo.handler.ts`).
+Stack files run with their own `import.meta.dirname`, so a stack in `cdk/lib/stacks/`
+reaches the repo root with `path.join(import.meta.dirname, '..', '..', '..')`.
