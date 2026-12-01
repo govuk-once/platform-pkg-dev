@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { DEFAULT_BASE_URL } from '../k6.js';
 import { bundle } from '../lib/bundle.js';
+import { testBaseUrl } from '../lib/sam-local.js';
 import { ensureK6 } from '../lib/k6-bin.js';
 import { bold, error, fail, info, ok, step } from '../lib/log.js';
 import { findTestFiles, testPackageDir } from '../lib/test-files.js';
@@ -19,7 +19,8 @@ is its own package). Each is bundled first, so a script may import with .js and
 use @govuk-connect/dev/k6 (baseUrl, devK6Options). Options after -- go to
 \`k6 run\`.
 
-Scripts call the API at BASE_URL (default ${DEFAULT_BASE_URL}, which is
+Scripts call the API at BASE_URL (from the environment or .env; default
+http://127.0.0.1:<SAM_PORT, else 3000>, which is
 \`dev sam:start --built\` - bundled once and served warm, so results measure
 your code rather than per-request rebuilding). The pinned k6 is installed into
 node_modules/.bin on first use, from ~/.gds-dev/cache when available.
@@ -76,7 +77,7 @@ export async function runK6(argv: readonly string[], context: RunContext): Promi
       const result = spawnSync(k6, ['run', ...k6Args, outfile], {
         cwd: dirname(script),
         stdio: 'inherit',
-        env: { ...process.env, BASE_URL: process.env['BASE_URL'] ?? DEFAULT_BASE_URL },
+        env: { ...process.env, BASE_URL: testBaseUrl(context.cwd) },
       });
       if ((result.status ?? 1) !== 0) failed += 1;
     } finally {

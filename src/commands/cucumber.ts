@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { DEFAULT_BASE_URL } from '../cucumber.js';
 import { bundle } from '../lib/bundle.js';
+import { testBaseUrl } from '../lib/sam-local.js';
 import { bold, dim, fail, info, step } from '../lib/log.js';
 import { findTestFiles, testPackageDir } from '../lib/test-files.js';
 import type { RunContext } from './run.js';
@@ -17,7 +17,8 @@ Runs every *.feature in the test package (src/ when it is its own package),
 with every *.steps.ts bundled and loaded as the step definitions - so steps may
 import with .js like the rest of src/. Options are passed to cucumber-js.
 
-Features call the API at BASE_URL (default ${DEFAULT_BASE_URL}, which is
+Features call the API at BASE_URL (from the environment or .env; default
+http://127.0.0.1:<SAM_PORT, else 3000>, which is
 \`dev sam:start --built\`); set it to run them against a deployed environment.
 Config comes from <test package>/cucumber.mjs, which extends
 @govuk-connect/dev/cucumber.
@@ -81,7 +82,7 @@ export async function runCucumber(argv: readonly string[], context: RunContext):
     const result = spawnSync(cucumber, args, {
       cwd: dir,
       stdio: 'inherit',
-      env: { ...process.env, BASE_URL: process.env['BASE_URL'] ?? DEFAULT_BASE_URL },
+      env: { ...process.env, BASE_URL: testBaseUrl(context.cwd) },
     });
     if (result.error !== undefined) fail(`Failed to run cucumber-js: ${result.error.message}`);
     return result.status ?? 1;
