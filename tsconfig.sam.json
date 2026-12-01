@@ -11,6 +11,7 @@
     "sam/index.ts",
     "sam/sam-local.aspect.ts",
     "sam/types.ts",
+    "sam/capture-entries.ts",
     "sam/init-local-resources.ts"
   ],
   "exclude": ["**/*.test.ts"]

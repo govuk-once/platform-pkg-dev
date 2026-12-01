@@ -1,10 +1,15 @@
+import path from 'node:path';
 import { Stack, type StackProps } from 'aws-cdk-lib';
 import { CfnCluster } from 'aws-cdk-lib/aws-dsql';
-import { Function, Runtime, Code } from 'aws-cdk-lib/aws-lambda';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LambdaIntegration, RestApi } from 'aws-cdk-lib/aws-apigateway';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { Key } from 'aws-cdk-lib/aws-kms';
 import type { Construct } from 'constructs';
+
+// This file is cdk/lib/stacks/sam/, four levels below the package root.
+const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..', '..');
 
 export class SAMDSQLStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -18,17 +23,15 @@ export class SAMDSQLStack extends Stack {
     // Encrypts the item's `secret` field before it is written.
     const key = new Key(this, 'DSQLItemsKey', { enableKeyRotation: true });
 
-    const fn = new Function(this, 'DSQLItemsFunction', {
+    const fn = new NodejsFunction(this, 'DSQLItemsFunction', {
+      entry: path.join(REPO_ROOT, 'src/sam/dsql.handler.ts'),
       runtime: Runtime.NODEJS_24_X,
-      handler: 'dsql.handler.handler',
-      code: Code.fromInline('exports.handler = async () => ({})'),
       environment: {
         DSQL_CLUSTER_ENDPOINT: `${dsqlCluster.attrIdentifier}.dsql.${this.region}.on.aws`,
         KMS_KEY_ID: key.keyId,
       },
     });
 
-    fn.node.addMetadata('sam:source-entry', 'src/sam/dsql.handler.ts');
     // Applied to the local DSQL emulator by `dev sam:start`. TEXT rather than JSONB:
     // DSQL does not store json/jsonb columns.
     fn.node.addMetadata(
