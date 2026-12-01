@@ -22,7 +22,9 @@ describe('buildFunctionsPackageJson', () => {
       pg: functionVersion('pg'),
     });
     expect(manifest.devDependencies).toEqual({
+      '@cucumber/cucumber': functionVersion('@cucumber/cucumber'),
       '@types/aws-lambda': functionVersion('@types/aws-lambda'),
+      '@types/k6': functionVersion('@types/k6'),
       '@types/pg': functionVersion('@types/pg'),
     });
   });

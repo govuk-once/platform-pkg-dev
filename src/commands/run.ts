@@ -79,11 +79,13 @@ export function runTypecheck(argv: readonly string[], context: RunContext): numb
 
   // The CDK app has its own tsconfig - it is bundled, not compiled - so it is
   // checked against that rather than the package's.
-  const root = tsc(['-p', 'tsconfig.json', '--noEmit']);
-  const cdk = existsSync(join(context.cwd, 'cdk', 'tsconfig.json'))
-    ? tsc(['-p', join('cdk', 'tsconfig.json'), '--noEmit'])
-    : 0;
-  return root !== 0 ? root : cdk;
+  // So does src/ when it is its own package: its config is the one that includes
+  // the k6 and Cucumber step files, with their types.
+  const configs = ['tsconfig.json', join('cdk', 'tsconfig.json'), join('src', 'tsconfig.json')];
+  const statuses = configs
+    .filter((config, i) => i === 0 || existsSync(join(context.cwd, config)))
+    .map((config) => tsc(['-p', config, '--noEmit']));
+  return statuses.find((status) => status !== 0) ?? 0;
 }
 
 /**

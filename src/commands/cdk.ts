@@ -177,6 +177,9 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
   if (values.sam === true) {
     info(`  Start the local API:`);
     info(`  ${dim('dev sam:start')}`);
+    info(`  Run the feature and load tests beside each route (src/sam/*.feature, *.k6.ts)`);
+    info(`  against the built API:`);
+    info(`  ${dim('dev sam:start --built')}  then  ${dim('dev cucumber')}  and  ${dim('dev k6')}`);
   } else {
     info(`  cd ${name} && pnpm exec cdk synth`);
   }

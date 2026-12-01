@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { bold, dim, fail, info, ok, step, warn } from '../lib/log.js';
+import { buildHandlers } from '../lib/lambda-build.js';
 import type { RunContext } from './run.js';
 
 /** The sam/ directory shipped inside `@govuk-connect/dev` (raw files: docker-compose, wrapper). */
@@ -29,6 +30,9 @@ directory is used if it exists, else cdk.json's app.
 
 Options
   --dir <name>  CDK directory, relative to the package (default: cdk)
+  --built       Bundle every Lambda once, up front, and serve them from warm
+                containers - for load (\`dev k6\`) and feature (\`dev cucumber\`)
+                tests. Without it, each request rebundles the handler (hot reload).
   --cwd <path>  Run against this package instead of the current directory
   --help        Show this message
 
@@ -43,6 +47,7 @@ function parseSamArgs(argv: readonly string[]) {
     args: [...argv],
     options: {
       dir: { type: 'string' },
+      built: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
@@ -123,7 +128,7 @@ export async function runSamSynth(argv: readonly string[], context: RunContext):
   if ((result.status ?? 1) !== 0) return result.status ?? 1;
 
   ok(`Synthesised to ${join(values.dir ?? 'cdk', '.aws-sam')}`);
-  await prepareLocalTemplate(samOut);
+  await prepareLocalTemplate(samOut, values.built === true ? context.cwd : undefined);
   return 0;
 }
 
@@ -137,7 +142,7 @@ function stackTemplates(files: readonly string[]): string[] {
  * Rewrites every stack template for LocalStack, so `sam local invoke -t <stack>` works
  * on its own, then merges them - `sam local start-api` takes a single template.
  */
-async function prepareLocalTemplate(samOut: string): Promise<void> {
+async function prepareLocalTemplate(samOut: string, buildFrom?: string): Promise<void> {
   const stacks = stackTemplates(await readdir(samOut));
   if (stacks.length === 0) {
     fail('No CloudFormation template found after synth.', 'Check your CDK app.');
@@ -147,6 +152,10 @@ async function prepareLocalTemplate(samOut: string): Promise<void> {
     const path = join(samOut, file);
     const tpl = JSON.parse(readFileSync(path, 'utf8')) as CfnTemplate;
     rewriteLocalRefs(tpl);
+    if (buildFrom !== undefined) {
+      const built = await buildHandlers(tpl, samOut, buildFrom);
+      ok(`Built ${built} Lambda${built === 1 ? '' : 's'} in ${file}`);
+    }
     writeFileSync(path, JSON.stringify(tpl, null, 2), 'utf8');
   }
 
@@ -219,6 +228,8 @@ export async function runSamStart(argv: readonly string[], context: RunContext):
       'sam-local',
       '--region',
       'eu-west-2',
+      // Built bundles do not change between requests, so keep each container warm.
+      ...(values.built === true ? ['--warm-containers', 'EAGER'] : []),
     ],
     {
       cwd: context.cwd,
