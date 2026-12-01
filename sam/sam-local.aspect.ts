@@ -11,7 +11,12 @@ import { type CfnTable, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { type CfnQueue, Queue } from 'aws-cdk-lib/aws-sqs';
 import { type CfnKey, Key } from 'aws-cdk-lib/aws-kms';
 
-import type { LocalResourceTable, SharedAssetCachedS3, LocalResourceSharedEnv } from './types.js';
+import type {
+  LocalResourceTable,
+  SharedAssetCachedS3,
+  LocalResourceSharedEnv,
+  SamMigratorOptions,
+} from './types.js';
 
 const WRAPPER_SCOPE_ID = 'SAMWrapperCode';
 const __compiledDir = path.dirname(fileURLToPath(import.meta.url));
@@ -204,9 +209,21 @@ export class SAMLocalAspect implements IAspect {
       });
     }
 
+    const migratorData = node.node.metadata.find((m) => m.type === 'sam:migrator')?.data as
+      | SamMigratorOptions
+      | true
+      | undefined;
+    const migrator =
+      migratorData === undefined ? undefined : migratorData === true ? {} : migratorData;
+    Object.assign(env, migrator?.environment);
+
     cfn.addPropertyOverride('Handler', this.wrapperHandler);
     // The first request bundles the handler, which alone can outlast the 3s default.
-    cfn.addPropertyOverride('Timeout', Math.max(cfn.timeout ?? 3, 30));
+    // A migrator gets longer: it runs every migration in one invoke.
+    cfn.addPropertyOverride(
+      'Timeout',
+      Math.max(cfn.timeout ?? 3, migrator === undefined ? 30 : 900),
+    );
     cfn.addPropertyOverride('Code', {
       S3Bucket: s3.bucketName,
       S3Key: s3.objectKey,
@@ -218,6 +235,10 @@ export class SAMLocalAspect implements IAspect {
       ...cfn.cfnOptions.metadata,
       'aws:asset:path': assetPath,
       'aws:asset:property': 'Code',
+      // Read back from the template by `dev sam:start` / `dev sam:migrate`.
+      ...(migrator === undefined
+        ? {}
+        : { 'sam:migrator': { event: migrator.event ?? {}, order: migrator.order ?? 0 } }),
     };
   }
 

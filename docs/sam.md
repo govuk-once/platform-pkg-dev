@@ -18,6 +18,7 @@ This does everything: synths the CDK app with the SAM Aspect, starts LocalStack
 | ----------------------- | ------------------------------------------------------- |
 | `dev sam:start [entry]` | Synth → LocalStack up → provision resources → start API |
 | `dev sam:synth [entry]` | Synthesise only (outputs to `cdk/.aws-sam/`)            |
+| `dev sam:migrate`       | Re-run the migrator Lambdas against the running stack   |
 | `dev sam:stop`          | Tear down LocalStack and clean up Lambda containers     |
 
 Add `--built` to `sam:start` or `sam:synth` to bundle every Lambda once, up front, and serve
@@ -360,6 +361,42 @@ pnpm --filter ./src add zod
 Edit your handler source (`src/sam/dynamo.handler.ts`, `src/sam/queue-producer.handler.ts`, etc.) and hit the
 endpoint again — the wrapper detects the file change and rebundles automatically.
 No restart needed.
+
+### Port
+
+The API listens on `SAM_PORT` from the environment or the package's `.env`, else 3000. `dev cucumber`
+and `dev k6` follow it, unless `BASE_URL` is set.
+
+```bash
+# .env
+SAM_PORT=3100
+```
+
+### Migrator Lambdas
+
+A Lambda that runs your migrations should not be on the API - and with no API Gateway integration it
+is not. Mark it as a migrator and `dev sam:start` invokes it once, after LocalStack and the DSQL
+emulator are up and before the API starts. A failed migration (non-zero exit or a Lambda error
+response) stops the start. `dev sam:migrate` re-runs them against the running stack;
+`dev sam:start --skip-migrations` starts without them.
+
+```ts
+const migrator = new NodejsFunction(this, 'Migrator', {
+  entry: 'src/migrations/migrate.handler.ts',
+  environment: { DB_HOST: cluster.attrEndpoint, DB_NAME: 'postgres' }, // the deployed values
+});
+migrator.node.addMetadata('sam:source-entry', 'src/migrations/migrate.handler.ts');
+migrator.node.addMetadata('sam:migrator', {
+  event: { direction: 'up' }, // optional, default {}
+  order: 0, // optional; lower runs first, ties by logical id
+  // Local only: applied on SAM_LOCAL synths, on top of the function's own environment.
+  environment: { DB_HOST: 'sam-dsql-emulator', DB_PORT: '5432' },
+});
+```
+
+Like every wrapped Lambda it also gets the local endpoints (`AWS_ENDPOINT_URL_*` for LocalStack and
+`DSQL_LOCAL_ENDPOINT=sam-dsql-emulator`), runs on the `sam-local` Docker network so those hostnames
+resolve, and has its timeout raised to at least 900s.
 
 ### Feature and load tests
 
