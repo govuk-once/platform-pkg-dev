@@ -20,6 +20,9 @@ This does everything: synths the CDK app with the SAM Aspect, starts LocalStack
 | `dev sam:synth [entry]` | Synthesise only (outputs to `cdk/.aws-sam/`)            |
 | `dev sam:stop`          | Tear down LocalStack and clean up Lambda containers     |
 
+Add `--built` to `sam:start` or `sam:synth` to bundle every Lambda once, up front, and serve
+it from warm containers instead of hot reload - see [Feature and load tests](#feature-and-load-tests).
+
 ## Prerequisites
 
 - Docker running
@@ -357,6 +360,30 @@ pnpm --filter ./src add zod
 Edit your handler source (`src/sam/dynamo.handler.ts`, `src/sam/queue-producer.handler.ts`, etc.) and hit the
 endpoint again — the wrapper detects the file change and rebundles automatically.
 No restart needed.
+
+### Feature and load tests
+
+Every example route ships with tests beside its handler:
+
+| File                          | Run with       | Extends                                              |
+| ----------------------------- | -------------- | ---------------------------------------------------- |
+| `src/sam/*.handler.feature`   | `dev cucumber` | `src/cucumber.mjs` -> `@govuk-connect/dev/cucumber`  |
+| `src/sam/*.handler.steps.ts`  | `dev cucumber` | shared steps and `ApiWorld` in `src/support/http.steps.ts` |
+| `src/sam/*.handler.k6.ts`     | `dev k6`       | `devK6Options` from `@govuk-connect/dev/k6`          |
+
+Hot reload rebundles a handler on every request, which would make load tests measure esbuild. Run
+the tests against a built API instead:
+
+```bash
+dev sam:start --built   # bundles each Lambda into cdk/.aws-sam/built/, warm containers
+dev cucumber            # in another terminal
+dev k6                  # or: dev k6 src/sam/dsql.handler.k6.ts -- --vus 20 --duration 1m
+```
+
+Both call `BASE_URL` (default `http://127.0.0.1:3000`); set it to test a deployed environment.
+`dev k6` installs the pinned k6 binary (checksum-verified, cached in `~/.gds-dev/cache/k6`) into
+`node_modules/.bin` on first use. Step definitions are shared across all features, so step text
+must be unique - name the route in a route's own steps.
 
 ## Troubleshooting
 

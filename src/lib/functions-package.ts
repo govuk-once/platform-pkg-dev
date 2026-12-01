@@ -54,6 +54,10 @@ export function buildFunctionsPackageJson(
   const devDependencies = { ...manifest.devDependencies };
 
   devDependencies['@types/aws-lambda'] ??= functionVersion('@types/aws-lambda');
+  // Feature (`*.feature` + `*.steps.ts`) and load (`*.k6.ts`) tests live beside the
+  // routes they test; `dev cucumber` runs this package's own Cucumber.
+  devDependencies['@cucumber/cucumber'] ??= functionVersion('@cucumber/cucumber');
+  devDependencies['@types/k6'] ??= functionVersion('@types/k6');
   for (const example of examples) {
     for (const name of EXAMPLE_DEPS[example].dependencies) {
       dependencies[name] ??= functionVersion(name);

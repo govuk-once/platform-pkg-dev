@@ -3,7 +3,9 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node", "vitest/globals", "aws-lambda"]
+    "types": ["node", "vitest/globals", "aws-lambda", "k6"]
   },
-  "include": ["."]
+  "include": ["."],
+  // Not the root's exclude: this config is what type-checks the k6 and step files.
+  "exclude": ["node_modules"]
 }

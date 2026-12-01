@@ -25,6 +25,8 @@ import {
   runCodeArtifactAuthorise,
 } from './commands/gds.js';
 import { SCAN_USAGE, runScan } from './commands/scan.js';
+import { CUCUMBER_USAGE, runCucumber } from './commands/cucumber.js';
+import { K6_USAGE, runK6 } from './commands/k6.js';
 import { SAM_USAGE, runSamStart, runSamStop, runSamSynth } from './commands/sam.js';
 import { inspectEnvironment, reportPreflight } from './lib/preflight.js';
 import { bold, dim, error, fail, info } from './lib/log.js';
@@ -40,6 +42,8 @@ Commands
   build        Compile with the pinned TypeScript (dual ESM/CJS when configured)
   test         Run Vitest once
   test:watch   Run Vitest in watch mode, re-running affected tests on save
+  cucumber     Run the feature tests (*.feature + *.steps.ts) against BASE_URL
+  k6           Run the load tests (*.k6.ts) against BASE_URL with the pinned k6
   lint         Run oxlint with the shared Connect config (--fix to apply fixes)
   format       Run oxfmt (--check to verify without writing)
   typecheck    Run tsc --noEmit
@@ -132,6 +136,8 @@ async function main(argv: readonly string[]): Promise<number> {
     case 'build':
     case 'test':
     case 'test:watch':
+    case 'cucumber':
+    case 'k6':
     case 'lint':
     case 'typecheck':
     case 'format':
@@ -164,6 +170,8 @@ async function main(argv: readonly string[]): Promise<number> {
       if (command === 'build') return await runBuild(toolArgs, context);
       if (command === 'test') return runTest(toolArgs, context);
       if (command === 'test:watch') return runTestWatch(toolArgs, context);
+      if (command === 'cucumber') return await runCucumber(toolArgs, context);
+      if (command === 'k6') return await runK6(toolArgs, context);
       if (command === 'lint') return runLint(toolArgs, context);
       if (command === 'format') return runFormat(toolArgs, context);
       if (command === 'sync') return await runSync(toolArgs, context);
@@ -188,6 +196,8 @@ async function main(argv: readonly string[]): Promise<number> {
       const topic = rest[0];
       if (topic === 'init') info(INIT_USAGE);
       else if (topic === 'sync') info(SYNC_USAGE);
+      else if (topic === 'cucumber') info(CUCUMBER_USAGE);
+      else if (topic === 'k6') info(K6_USAGE);
       else if (topic === 'pre-commit') info(PRE_COMMIT_USAGE);
       else if (topic === 'pre-push') info(PRE_PUSH_USAGE);
       else if (topic === 'hooks') info(HOOKS_USAGE);

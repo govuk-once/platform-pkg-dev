@@ -23,7 +23,11 @@ coverage/
 .idea/
 .vscode/*
 !.vscode/extensions.json
-!.vscode/settings.json{{cdkNote}}
+!.vscode/settings.json
+
+# Temporary bundles written by `dev cucumber` and `dev k6`
+.cucumber-steps-*.mjs
+.k6-*.mjs{{cdkNote}}
 
 # CDK
 cdk.out/
