@@ -18,6 +18,11 @@ export function readDotenv(cwd: string): Readonly<Record<string, string>> {
     return {};
   }
 
+  return parseDotenv(raw);
+}
+
+/** Parses .env-format text: KEY=value lines, comments and blank lines skipped. */
+export function parseDotenv(raw: string): Readonly<Record<string, string>> {
   const values: Record<string, string> = {};
 
   for (const line of raw.split('\n')) {
