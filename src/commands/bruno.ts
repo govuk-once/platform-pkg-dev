@@ -4,12 +4,16 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BRUNO_REQUESTS_DIR, brunoCollection, type OpenApiDocument } from '../lib/bruno.js';
+import { parseDotenv } from '../lib/env.js';
 import { bold, dim, fail, info, ok } from '../lib/log.js';
 import { samPort } from '../lib/sam-local.js';
 import type { RunContext } from './run.js';
 
 const DEFAULT_SPEC = join('docs', 'openapi.json');
-const DEFAULT_OUT = 'bruno';
+/** The package's own variable values; optional, and committed - not for secrets. */
+const DEFAULT_VARIABLES = join('docs', 'bruno.env');
+// Beside the spec it is generated from.
+const DEFAULT_OUT = join('docs', 'bruno');
 
 export const BRUNO_USAGE = `${bold('dev bruno')} - write a Bruno collection from the OpenAPI spec
 
@@ -21,6 +25,11 @@ in Bruno once ("Open Collection") and every operation is in it. Does nothing
 when the package has no spec. The dev-bruno pre-commit hook runs this, after
 any hook that regenerates the spec, so the collection is committed with it.
 
+Every value a request sends is a collection variable ({{service}}, {{serviceId}},
+...), one per field name, with baseUrl defaulting to \`dev sam:start\` on SAM_PORT.
+Set your own in ${DEFAULT_VARIABLES} as NAME=value lines; otherwise each takes the
+spec's example, default or enum value, else a placeholder.
+
 Requests (${DEFAULT_OUT}/${BRUNO_REQUESTS_DIR}/) and the collection settings are rewritten every time.
 The environments - local (\`dev sam:start\`, on SAM_PORT) and aws - are only
 written when missing, so they keep your edits.
@@ -28,6 +37,7 @@ written when missing, so they keep your edits.
 Options
   --spec <path>  The OpenAPI spec, relative to the package (default: ${DEFAULT_SPEC})
   --out <dir>    The collection folder (default: ${DEFAULT_OUT})
+  --vars <path>  Variable values, .env format (default: ${DEFAULT_VARIABLES})
   --stage        git add what was written (the pre-commit hook uses this)
   --cwd <path>   Run against this package instead of the current directory
 `;
@@ -43,6 +53,7 @@ export async function runBruno(argv: readonly string[], context: RunContext): Pr
     options: {
       spec: { type: 'string' },
       out: { type: 'string' },
+      vars: { type: 'string' },
       stage: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -68,10 +79,20 @@ export async function runBruno(argv: readonly string[], context: RunContext): Pr
     return fail(`${specPath} is not valid JSON: ${(error as Error).message}`);
   }
 
+  const variablesPath = values.vars ?? DEFAULT_VARIABLES;
+  const variablesFile = join(context.cwd, variablesPath);
+  if (values.vars !== undefined && !existsSync(variablesFile))
+    fail(`No variables file at ${variablesPath}.`);
+  const variables = existsSync(variablesFile)
+    ? parseDotenv(readFileSync(variablesFile, 'utf8'))
+    : {};
+
   const outDir = join(context.cwd, values.out ?? DEFAULT_OUT);
   const files = brunoCollection(spec, {
     localBaseUrl: `http://127.0.0.1:${samPort(context.cwd)}`,
     specPath,
+    variables,
+    variablesPath,
   });
 
   const changed: string[] = [];

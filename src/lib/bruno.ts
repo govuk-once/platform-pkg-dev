@@ -28,6 +28,8 @@ interface Schema {
   type?: string;
   format?: string;
   enum?: unknown[];
+  example?: unknown;
+  default?: unknown;
   properties?: Record<string, Schema>;
   required?: string[];
   items?: Schema;
@@ -56,47 +58,67 @@ export interface OpenApiDocument {
 
 const METHODS = new Set(['get', 'put', 'post', 'delete', 'patch', 'head', 'options']);
 
+type Resolve = (name: string, schema: Schema | undefined) => unknown;
+
 /**
- * Example values, one per field name across the whole spec: the same name gets
- * the same value everywhere, so an id created by one request is the one the
- * next request looks up.
+ * The collection's variables. Every string a request sends - path, query,
+ * header or body field - is a `{{name}}` variable, one per field name across the
+ * whole spec: change serviceId once and every request uses it, so an id one
+ * request creates is the one the next looks up.
+ *
+ * A variable's value is, in order: the package's own (docs/bruno.env), the
+ * spec's example, default or first enum value, else a placeholder.
  */
-function exampleValues(): (name: string, schema: Schema | undefined) => unknown {
-  const uuids = new Map<string, string>();
-  const uuidFor = (name: string): string => {
-    const known = uuids.get(name);
-    if (known !== undefined) return known;
-    const d = '123456789abcdef'[uuids.size % 15] as string;
-    const value = `${d.repeat(8)}-${d.repeat(4)}-4${d.repeat(3)}-8${d.repeat(3)}-${d.repeat(12)}`;
-    uuids.set(name, value);
-    return value;
+function collectionVariables(own: Readonly<Record<string, string>>): {
+  resolve: Resolve;
+  values: Map<string, string>;
+} {
+  const values = new Map<string, string>();
+  let uuids = 0;
+
+  const placeholder = (name: string, schema: Schema | undefined): string => {
+    if (schema?.format === 'uuid') {
+      const d = '123456789abcdef'[uuids++ % 15] as string;
+      return `${d.repeat(8)}-${d.repeat(4)}-4${d.repeat(3)}-8${d.repeat(3)}-${d.repeat(12)}`;
+    }
+    if (schema?.format === 'date-time') return '2026-01-01T00:00:00.000Z';
+    if (schema?.format === 'date') return '2026-01-01';
+    return `example-${name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()}`;
   };
 
-  const example = (name: string, schema: Schema | undefined): unknown => {
-    if (schema?.enum !== undefined && schema.enum.length > 0) return schema.enum[0];
+  const fromSpec = (schema: Schema | undefined): unknown =>
+    schema?.example ?? schema?.default ?? schema?.enum?.[0];
+
+  const resolve: Resolve = (name, schema) => {
     switch (schema?.type) {
       case 'integer':
       case 'number':
-        return 1;
+        return fromSpec(schema) ?? 1;
       case 'boolean':
-        return true;
+        return fromSpec(schema) ?? true;
       case 'array':
-        return [example(name, schema.items)];
+        return [resolve(name, schema.items)];
       case 'object': {
         // Required fields only: the smallest body the API accepts.
         const value: Record<string, unknown> = {};
         for (const key of schema.required ?? [])
-          value[key] = example(key, schema.properties?.[key]);
+          value[key] = resolve(key, schema.properties?.[key]);
         return value;
       }
-      default:
-        if (schema?.format === 'uuid') return uuidFor(name);
-        if (schema?.format === 'date-time') return '2026-01-01T00:00:00.000Z';
-        if (schema?.format === 'date') return '2026-01-01';
-        return `example-${name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()}`;
+      default: {
+        if (!values.has(name)) {
+          const spec = fromSpec(schema);
+          values.set(
+            name,
+            own[name] ?? (typeof spec === 'string' ? spec : undefined) ?? placeholder(name, schema),
+          );
+        }
+        return `{{${name}}}`;
+      }
     }
   };
-  return example;
+
+  return { resolve, values };
 }
 
 /** A .bru block; empty lines stay empty, so nothing carries trailing whitespace. */
@@ -121,7 +143,7 @@ function request(
   path: string,
   operation: Operation,
   seq: number,
-  example: ReturnType<typeof exampleValues>,
+  example: Resolve,
 ): string {
   const params = operation.parameters ?? [];
   const value = (p: Parameter): string => String(example(p.name, p.schema));
@@ -183,12 +205,34 @@ export interface BrunoOptions {
   readonly localBaseUrl: string;
   /** The spec's path, relative to the package, for the collection's docs. */
   readonly specPath: string;
+  /** The package's own variable values (docs/bruno.env), by name; `baseUrl` included. */
+  readonly variables?: Readonly<Record<string, string>>;
+  /** Where those come from, relative to the package, for the collection's docs. */
+  readonly variablesPath?: string;
 }
 
 export function brunoCollection(spec: OpenApiDocument, options: BrunoOptions): BrunoFiles {
   const title = spec.info?.title ?? 'API';
   const sigV4 = usesSigV4(spec);
-  const example = exampleValues();
+  const own = options.variables ?? {};
+  const { resolve, values } = collectionVariables(own);
+
+  const requests: Record<string, string> = {};
+  let seq = 0;
+  for (const [path, item] of Object.entries(spec.paths ?? {})) {
+    for (const [method, raw] of Object.entries(item)) {
+      if (!METHODS.has(method)) continue;
+      const operation = raw as Operation;
+      seq += 1;
+      requests[requestFile(method, path, operation)] = request(
+        method,
+        path,
+        operation,
+        seq,
+        resolve,
+      );
+    }
+  }
 
   // As oxfmt writes it, so the format hook leaves it alone.
   const brunoJson = [
@@ -201,7 +245,18 @@ export function brunoCollection(spec: OpenApiDocument, options: BrunoOptions): B
     '',
   ].join('\n');
 
+  // Collection variables apply with or without an environment; an environment's
+  // own value for a name wins over them.
+  const variables: [string, string][] = [
+    ['baseUrl', own['baseUrl'] ?? options.localBaseUrl],
+    ...values.entries(),
+  ];
+
   const collection = [
+    ...block(
+      'vars:pre-request',
+      variables.map(([name, value]) => pair(name, value)),
+    ),
     // Every request inherits this.
     ...(sigV4
       ? [
@@ -221,6 +276,10 @@ export function brunoCollection(spec: OpenApiDocument, options: BrunoOptions): B
       `dev-bruno pre-commit hook). Requests in ${BRUNO_REQUESTS_DIR}/ are rewritten every time; the`,
       'environments are yours to edit.',
       '',
+      `Variables: one per field, sent as {{name}}. Set your own in ${options.variablesPath ?? 'docs/bruno.env'}`,
+      "(NAME=value lines, baseUrl included); otherwise each takes the spec's example,",
+      'default or enum value, else a placeholder. Not for secrets: the file is committed.',
+      '',
       `local: the API from \`dev sam:start\`, at ${options.localBaseUrl}.`,
       'aws: set baseUrl to the deployed API, stage included, without a trailing slash.',
       ...(sigV4
@@ -235,23 +294,8 @@ export function brunoCollection(spec: OpenApiDocument, options: BrunoOptions): B
   const generated: Record<string, string> = {
     'bruno.json': brunoJson,
     'collection.bru': collection,
+    ...requests,
   };
-
-  let seq = 0;
-  for (const [path, item] of Object.entries(spec.paths ?? {})) {
-    for (const [method, raw] of Object.entries(item)) {
-      if (!METHODS.has(method)) continue;
-      const operation = raw as Operation;
-      seq += 1;
-      generated[requestFile(method, path, operation)] = request(
-        method,
-        path,
-        operation,
-        seq,
-        example,
-      );
-    }
-  }
 
   const seeded: Record<string, string> = {
     'environments/local.bru': block('vars', [
@@ -259,7 +303,11 @@ export function brunoCollection(spec: OpenApiDocument, options: BrunoOptions): B
       ...(sigV4 ? ['awsRegion: eu-west-2'] : []),
     ]).join('\n'),
     'environments/aws.bru': [
-      ...block('vars', [pair('baseUrl', ''), ...(sigV4 ? ['awsRegion: eu-west-2'] : [])]),
+      // Overrides the collection's local baseUrl: replace with the deployed API.
+      ...block('vars', [
+        pair('baseUrl', 'https://<api-id>.execute-api.eu-west-2.amazonaws.com/<stage>'),
+        ...(sigV4 ? ['awsRegion: eu-west-2'] : []),
+      ]),
       // Secret variables are kept out of the file and entered in Bruno.
       ...(sigV4
         ? [

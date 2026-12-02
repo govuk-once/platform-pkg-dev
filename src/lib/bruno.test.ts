@@ -61,7 +61,7 @@ describe('brunoCollection', () => {
     ]);
   });
 
-  it('gives path params, query params and the body the same example per name', () => {
+  it('sends every value as a collection variable, one per field name', () => {
     expect(files.generated['api/exchangeIdentifier.bru']).toBe(
       [
         'meta {',
@@ -77,12 +77,12 @@ describe('brunoCollection', () => {
         '}',
         '',
         'params:path {',
-        '  service: example-service',
-        '  serviceId: 11111111-1111-4111-8111-111111111111',
+        '  service: {{service}}',
+        '  serviceId: {{serviceId}}',
         '}',
         '',
         'params:query {',
-        '  ~scope: example-scope',
+        '  ~scope: {{scope}}',
         '}',
         '',
         'docs {',
@@ -96,11 +96,60 @@ describe('brunoCollection', () => {
       [
         'body:json {',
         '  {',
-        '    "service": "example-service",',
-        '    "serviceId": "11111111-1111-4111-8111-111111111111"',
+        '    "service": "{{service}}",',
+        '    "serviceId": "{{serviceId}}"',
         '  }',
         '}',
       ].join('\n'),
+    );
+  });
+
+  it('defines the variables on the collection, baseUrl first, so no environment is needed', () => {
+    expect(files.generated['collection.bru']).toMatch(
+      new RegExp(
+        [
+          '^vars:pre-request \\{',
+          '  baseUrl: http://127\\.0\\.0\\.1:3100',
+          '  service: example-service',
+          '  serviceId: 11111111-1111-4111-8111-111111111111',
+          '  scope: example-scope',
+          '\\}',
+        ].join('\n'),
+      ),
+    );
+  });
+
+  it("takes the package's own values first, then the spec's examples", () => {
+    const withExample: OpenApiDocument = {
+      paths: {
+        '/x/{service}/{region}': {
+          get: {
+            parameters: [
+              {
+                name: 'service',
+                in: 'path',
+                required: true,
+                schema: { type: 'string', example: 'app' },
+              },
+              {
+                name: 'region',
+                in: 'path',
+                required: true,
+                schema: { type: 'string', enum: ['eu', 'us'] },
+              },
+            ],
+          },
+        },
+      },
+    };
+    const collection = brunoCollection(withExample, {
+      localBaseUrl: 'http://127.0.0.1:3000',
+      specPath: 'docs/openapi.json',
+      variables: { baseUrl: 'http://localhost:4000', region: 'us' },
+    }).generated['collection.bru'];
+
+    expect(collection).toContain(
+      '  baseUrl: http://localhost:4000\n  service: app\n  region: us\n',
     );
   });
 
@@ -115,9 +164,11 @@ describe('brunoCollection', () => {
     ).toContain('mode: none');
   });
 
-  it('seeds a local environment on SAM_PORT and an empty aws one', () => {
+  it('seeds a local environment on SAM_PORT and an aws one to fill in', () => {
     expect(files.seeded['environments/local.bru']).toContain('baseUrl: http://127.0.0.1:3100');
-    expect(files.seeded['environments/aws.bru']).toContain('baseUrl:\n');
+    expect(files.seeded['environments/aws.bru']).toContain(
+      'baseUrl: https://<api-id>.execute-api.eu-west-2.amazonaws.com/<stage>',
+    );
   });
 
   it('leaves nothing for the hygiene hooks to rewrite', () => {
