@@ -14,7 +14,7 @@ import { installDependencies } from '../lib/install.js';
 import { packageDirWithinRepo } from '../lib/git.js';
 import { latestVersion, versionSource } from '../lib/registry.js';
 import { isNewer, isRegistrySpec } from '../lib/semver.js';
-import { isCI } from '../lib/ci.js';
+import { skipsInPipeline } from '../lib/ci.js';
 import { isBuildStale, pkgDevRoot } from '../lib/staleness.js';
 import {
   applyWorkspaceSettings,
@@ -81,8 +81,9 @@ export async function runSync(argv: readonly string[], context: RunContext): Pro
 
   // A pipeline only reports drift: an upgrade or a rewrite there would build
   // versions nobody committed.
-  const check = values.check === true || isCI();
-  if (isCI() && values.check !== true) {
+  const ciCheck = skipsInPipeline('syncWrites');
+  const check = values.check === true || ciCheck;
+  if (ciCheck && values.check !== true) {
     warn(
       'CI detected - running as `dev sync --check`; a pipeline never changes versions or files.',
     );

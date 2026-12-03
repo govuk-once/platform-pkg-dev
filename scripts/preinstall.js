@@ -2,11 +2,12 @@ import { existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { skipsInPipeline } from './pipeline.js';
 
-// 1. Skip in a pipeline: it authenticates itself (e.g. an OIDC role and
-// CodeArtifact login step) and has no gds-cli to assume a role with.
-const ci = process.env.CI;
-if (ci !== undefined && ci !== '' && ci !== 'false' && ci !== '0') {
+// 1. Skip in a pipeline (versions.json pipelineSkips.installLogin): it
+// authenticates itself, e.g. an OIDC role and CodeArtifact login step, and has
+// no gds-cli to assume a role with.
+if (skipsInPipeline('installLogin')) {
   process.exit(0);
 }
 

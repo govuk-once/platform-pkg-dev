@@ -2,6 +2,7 @@ import { existsSync, chmodSync, readdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { skipsInPipeline } from './pipeline.js';
 
 // 1. Skip during start.sh bootstrap
 if (process.env.DEV_BOOTSTRAPPING) {
@@ -17,12 +18,11 @@ if (existsSync(hooksDir)) {
   }
 }
 
-// Skip the rest in a pipeline: git hooks never run there, so wiring
-// core.hooksPath and commit.gpgsign and downloading every hook environment is
-// minutes of network work for nothing. Pipelines run `dev pre-commit` /
-// `dev pre-push` as explicit steps instead.
-const ci = process.env.CI;
-if (ci !== undefined && ci !== '' && ci !== 'false' && ci !== '0') {
+// Skip the rest in a pipeline (versions.json pipelineSkips.installHooks): git
+// hooks never run there, so wiring core.hooksPath and commit.gpgsign and
+// downloading every hook environment is minutes of network work for nothing.
+// Pipelines run `dev pre-commit` / `dev pre-push` as explicit steps instead.
+if (skipsInPipeline('installHooks')) {
   process.exit(0);
 }
 

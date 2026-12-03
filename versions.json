@@ -59,5 +59,13 @@
       "@govuk-connect/dev@file:../platform-pkg-dev": true,
       "esbuild": true
     }
+  },
+  "$pipelineSkipsComment": "Steps skipped in a pipeline - when CI is set to anything but '', 'false' or '0'. true skips the step in CI; false runs it there too. installLogin: preinstall's gds-cli CodeArtifact login. installHooks: postinstall's git hook wiring and hook environment downloads. gitHooks: the pre-commit/pre-push git hooks on a pipeline's own commit or push. syncWrites: dev sync upgrading or rewriting files (it runs as --check instead). preCommitHooks: hook ids `dev pre-commit` / `dev pre-push` skip in a pipeline, passed to pre-commit as SKIP and merged with any SKIP the pipeline sets.",
+  "pipelineSkips": {
+    "installLogin": true,
+    "installHooks": true,
+    "gitHooks": true,
+    "syncWrites": true,
+    "preCommitHooks": ["no-commit-to-branch", "dev-docs-arch"]
   }
 }
