@@ -1,6 +1,6 @@
 {
   "name": "@govuk-connect/dev",
-  "version": "0.0.18",
+  "version": "0.0.20",
   "description": "Core development tooling for the Connect platform. Provides the `dev` CLI: owns TypeScript, Vitest and oxlint versions, scaffolds new packages via `dev init`, and runs the toolchain via wrapper commands.",
   "license": "MIT",
   "bin": {
@@ -31,6 +31,14 @@
     "./vitest": {
       "types": "./dist/vitest.d.ts",
       "import": "./dist/vitest.js"
+    },
+    "./cucumber": {
+      "types": "./dist/cucumber.d.ts",
+      "import": "./dist/cucumber.js"
+    },
+    "./k6": {
+      "types": "./dist/k6.d.ts",
+      "import": "./dist/k6.js"
     },
     "./sam": {
       "types": "./dist/sam/index.d.ts",

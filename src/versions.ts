@@ -16,6 +16,15 @@ interface PublishConfig {
  *
  * This module loads that file once and exposes it as typed constants.
  */
+/** A standalone binary: version, download URL template and per-archive SHA-256. */
+export interface BinaryPin {
+  readonly version: string;
+  /** With `{version}` and `{asset}` placeholders. */
+  readonly url: string;
+  /** Release archive name -> its digest, `sha256:<hex>`. */
+  readonly digests: Readonly<Record<string, string>>;
+}
+
 interface VersionsFile {
   readonly node: number;
   readonly packageManager: string;
@@ -24,6 +33,7 @@ interface VersionsFile {
   readonly versions: Readonly<Record<string, string>>;
   readonly tools: Readonly<Record<string, string>>;
   readonly functions?: Readonly<Record<string, string>>;
+  readonly binaries?: Readonly<Record<string, BinaryPin>>;
   readonly hookRevs: Readonly<Record<string, string>>;
   readonly versionUrl: string | null;
   readonly workspaceSettings: Readonly<Record<string, unknown>>;
@@ -150,6 +160,15 @@ export function functionVersion(name: string): string {
     throw new Error(`platform-pkg-dev versions.json has no functions entry for "${name}".`);
   }
   return version;
+}
+
+/** Looks up a pinned standalone binary, failing loudly on a missing entry. */
+export function binaryPin(name: string): BinaryPin {
+  const pin = FILE.binaries?.[name];
+  if (pin === undefined) {
+    throw new Error(`platform-pkg-dev versions.json has no binaries entry for "${name}".`);
+  }
+  return pin;
 }
 
 /**

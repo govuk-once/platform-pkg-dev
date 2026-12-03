@@ -25,7 +25,9 @@
     "@aws-sdk/client-sqs": "3.1161.0",
     "@aws-sdk/dsql-signer": "3.1161.0",
     "@aws-sdk/lib-dynamodb": "3.1161.0",
+    "@cucumber/cucumber": "13.3.0",
     "@types/aws-lambda": "8.10.164",
+    "@types/k6": "2.3.1",
     "@types/pg": "8.23.1",
     "pg": "8.23.1"
   },
@@ -48,6 +50,19 @@
   },
   "$versionUrlComment": "Where `dev sync` looks for the latest platform-pkg-dev version: a plain-text file containing just the version, served next to start.sh. Override with DEV_VERSION_URL. Set to null to disable the check.",
   "versionUrl": "https://raw.githubusercontent.com/govuk-once/platform-pkg-dev/main/VERSION",
+  "$binariesComment": "Standalone binaries the dev CLI downloads on first use into node_modules/.bin, cached in ~/.gds-dev/cache. Each is pinned by version and by the digest (sha256:<hex>, the form Docker digests take) of every platform's release archive, copied from the publisher's own checksums file; a download that does not match is refused.",
+  "binaries": {
+    "k6": {
+      "version": "2.4.0",
+      "url": "https://github.com/grafana/k6/releases/download/v{version}/{asset}",
+      "digests": {
+        "k6-v2.4.0-macos-arm64.zip": "sha256:5715745adf4e5ebc92965b26b7785e54e685a370466448cb587b383330a24f20",
+        "k6-v2.4.0-macos-amd64.zip": "sha256:e4ab42bf4546fb13d54008dee1d018a37ff74f74536da27496c12cc1dfedfd59",
+        "k6-v2.4.0-linux-arm64.tar.gz": "sha256:7bb415f59d81ad649a86f6da6b3e1bd2e4e64e84909deef13e9bca70608abccb",
+        "k6-v2.4.0-linux-amd64.tar.gz": "sha256:5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87"
+      }
+    }
+  },
   "$workspaceSettingsComment": "Supply-chain settings platform-pkg-dev owns in each package pnpm-workspace.yaml. minimumReleaseAge is in MINUTES (10080 = 7 days): pnpm refuses any release younger than that, which is the window most malicious publishes are caught in. Note this constrains platform-pkg-dev itself - every version pinned above must be at least that old, including the platform binaries published alongside tools like oxlint, or a package cannot install its own toolchain.",
   "workspaceSettings": {
     "blockExoticSubdeps": true,

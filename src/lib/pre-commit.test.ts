@@ -88,7 +88,7 @@ describe('applyExtend', () => {
     expect(out).toContain('id: x');
   });
 
-  it('runs package repos before dev-format and dev-lint, in the order given', async () => {
+  it('runs package repos before the dev hooks, in the order given', async () => {
     const extend = [
       'repos:',
       '  - repo: local',
@@ -104,7 +104,9 @@ describe('applyExtend', () => {
     const order = config.repos.flatMap((repo) => repo.hooks.map((hook) => hook.id));
 
     expect(order.indexOf('generate-a')).toBe(order.indexOf('generate-b') - 1);
-    expect(order.indexOf('generate-b')).toBe(order.indexOf('dev-format') - 1);
+    // dev-bruno first, so a spec a package hook regenerates is the one it reads.
+    expect(order.indexOf('generate-b')).toBe(order.indexOf('dev-bruno') - 1);
+    expect(order.indexOf('dev-bruno')).toBe(order.indexOf('dev-format') - 1);
     expect(order.indexOf('actionlint')).toBeLessThan(order.indexOf('generate-a'));
   });
 

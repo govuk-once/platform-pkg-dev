@@ -26,9 +26,18 @@ Per-clone: `core.hooksPath` is local git config, and hook environments live in `
 | validity  | `check-yaml`, `check-json`, `check-toml`, `check-merge-conflict`, `check-case-conflict`, `check-symlinks`, `check-executables-have-shebangs` |
 | safety    | `check-added-large-files`, `detect-private-key`, `no-commit-to-branch` (main/master)                                                         |
 | secrets   | `detect-secrets`, `semgrep` (`p/typescript`, `p/secrets`)                                                                                    |
+| generated | `dev bruno` - the Bruno collection from `docs/openapi.json`, when there is one                                                               |
 | toolchain | `dev lint`, `dev typecheck`                                                                                                                  |
 
 **On push** — the slow half: `checkov` and `dev test`.
+
+Package hooks from `pre-commit.extend.yaml` run after the secrets group and before `dev bruno`,
+so a spec they regenerate is the one the collection is built from. `dev bruno` stages what it
+writes; open `docs/bruno/` in Bruno once ("Open Collection") and every operation is in it. Its
+`environments/` (`local` on `SAM_PORT`, `aws`) are only written when missing, so edit them freely.
+Every value a request sends is a collection variable (`{{service}}`, ...) set from `docs/bruno.env`
+(`NAME=value` lines, `baseUrl` included) when you write one, else the spec's example, default or
+enum, else a placeholder. That file is committed, so keep secrets in Bruno's secret variables.
 
 Both stages are preceded by `dev sync --check`.
 

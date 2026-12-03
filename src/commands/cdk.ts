@@ -138,7 +138,7 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
       await writeFile(join(target, stacksDir, stackFile), content, 'utf8');
       ok(join(name, stacksDir, stackFile));
 
-      // Every example stack points sam:source-entry at src/sam/.
+      // Every example stack's NodejsFunction entries are in src/sam/.
       const handlerDir = join(FUNCTIONS_DIR, 'sam');
       const handlerWritten = await renderTemplateDir(
         `sam-handlers/${ex}`,
@@ -177,6 +177,9 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
   if (values.sam === true) {
     info(`  Start the local API:`);
     info(`  ${dim('dev sam:start')}`);
+    info(`  Run the feature and load tests beside each route (src/sam/*.feature, *.k6.ts)`);
+    info(`  against the built API:`);
+    info(`  ${dim('dev sam:start --built')}  then  ${dim('dev cucumber')}  and  ${dim('dev k6')}`);
   } else {
     info(`  cd ${name} && pnpm exec cdk synth`);
   }

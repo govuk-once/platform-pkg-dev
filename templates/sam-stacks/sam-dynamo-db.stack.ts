@@ -1,9 +1,14 @@
+import path from 'node:path';
 import { Stack, type StackProps } from 'aws-cdk-lib';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
-import { Function, Runtime, Code } from 'aws-cdk-lib/aws-lambda';
+import { Runtime } from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LambdaIntegration, RestApi } from 'aws-cdk-lib/aws-apigateway';
 import { Key } from 'aws-cdk-lib/aws-kms';
 import type { Construct } from 'constructs';
+
+// This file is cdk/lib/stacks/sam/, four levels below the package root.
+const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..', '..');
 
 export class SAMDynamoDBStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -17,17 +22,14 @@ export class SAMDynamoDBStack extends Stack {
     // Encrypts the item's `secret` field before it is written.
     const key = new Key(this, 'DynamoItemsKey', { enableKeyRotation: true });
 
-    const fn = new Function(this, 'DynamoItemsFunction', {
+    const fn = new NodejsFunction(this, 'DynamoItemsFunction', {
+      entry: path.join(REPO_ROOT, 'src/sam/dynamo.handler.ts'),
       runtime: Runtime.NODEJS_24_X,
-      handler: 'handler.handler',
-      code: Code.fromInline('exports.handler = async () => ({})'),
       environment: {
         TABLE_NAME: table.tableName,
         KMS_KEY_ID: key.keyId,
       },
     });
-
-    fn.node.addMetadata('sam:source-entry', 'src/sam/dynamo.handler.ts');
 
     table.grantReadWriteData(fn);
     key.grantEncryptDecrypt(fn);
