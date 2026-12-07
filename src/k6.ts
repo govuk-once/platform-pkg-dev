@@ -18,7 +18,8 @@ declare const __ENV: Readonly<Record<string, string | undefined>>;
 
 /** BASE_URL from the environment (`dev k6` passes it through), else the local API. */
 export function baseUrl(): string {
-  const value = typeof __ENV === 'undefined' ? undefined : __ENV['BASE_URL'];
+  const env = (globalThis as { __ENV?: Readonly<Record<string, string | undefined>> }).__ENV;
+  const value = env?.['BASE_URL'];
   return value === undefined || value === '' ? DEFAULT_BASE_URL : value;
 }
 

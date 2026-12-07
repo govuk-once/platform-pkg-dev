@@ -58,7 +58,7 @@ export async function runCucumber(argv: readonly string[], context: RunContext):
   const outfile = join(dir, `${STEPS_BUNDLE_PREFIX}${process.pid}.mjs`);
   await bundle({
     stdin: {
-      contents: steps.map((file) => `import ${JSON.stringify(`./${file}`)};`).join('\n'),
+      contents: steps.map((file) => `import ${JSON.stringify('./' + file)};`).join('\n'),
       resolveDir: dir,
       sourcefile: 'steps.ts',
       loader: 'ts',

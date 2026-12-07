@@ -29,7 +29,76 @@ node_modules/.bin on first use, from ~/.gds-dev/cache when available.
 export const K6_BUNDLE_PREFIX = '.k6-';
 
 /** k6's own modules and remote imports stay as imports; k6 resolves them itself. */
-const K6_EXTERNAL = ['k6', 'k6/*', 'https://*', 'http://*'];
+const K6_EXTERNAL = ['k6', 'k6/*', 'https://*'];
+
+/** Bundled script path and output file ready for `k6 run`. */
+interface PreparedScript {
+  script: string;
+  outfile: string;
+}
+
+async function resolveScripts(
+  named: readonly string[],
+  dir: string,
+  cwd: string,
+): Promise<string[]> {
+  const scripts =
+    named.length > 0
+      ? named.map((file) => resolve(cwd, file))
+      : (await findTestFiles(dir, '**/*.k6.ts')).map((file) => join(dir, file));
+
+  for (const script of scripts) {
+    if (!existsSync(script)) {
+      fail(`No such script: ${script}`);
+    }
+  }
+
+  return scripts;
+}
+
+/**
+ * Bundles all target k6 scripts concurrently before execution so each script
+ * is compiled once without awaiting bundles sequentially inside the run loop.
+ */
+async function prepareScripts(scripts: readonly string[]): Promise<PreparedScript[]> {
+  return Promise.all(
+    scripts.map(async (script) => {
+      // Beside the script, so a k6 open('./data.json') still resolves.
+      const outfile = join(
+        dirname(script),
+        `${K6_BUNDLE_PREFIX}${process.pid}-${basename(script, '.ts')}.mjs`,
+      );
+      await bundle({
+        entryPoints: [script],
+        outfile,
+        platform: 'neutral',
+        target: 'es2022',
+        mainFields: ['module', 'main'],
+        external: K6_EXTERNAL,
+      });
+      return { script, outfile };
+    }),
+  );
+}
+
+/**
+ * Runs a single pre-bundled k6 script with `spawnSync` and returns whether
+ * it exited cleanly with status `0`.
+ */
+function executeScript(
+  k6: string,
+  prepared: PreparedScript,
+  k6Args: readonly string[],
+  cwd: string,
+): boolean {
+  step(`k6 run ${relative(cwd, prepared.script)}`);
+  const result = spawnSync(k6, ['run', ...k6Args, prepared.outfile], {
+    cwd: dirname(prepared.script),
+    stdio: 'inherit',
+    env: { ...process.env, BASE_URL: process.env['BASE_URL'] ?? DEFAULT_BASE_URL },
+  });
+  return (result.status ?? 1) === 0;
+}
 
 export async function runK6(argv: readonly string[], context: RunContext): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
@@ -42,12 +111,8 @@ export async function runK6(argv: readonly string[], context: RunContext): Promi
   const k6Args = split === -1 ? [] : argv.slice(split + 1);
 
   const dir = testPackageDir(context.cwd);
-  const scripts =
-    named.length > 0
-      ? named.map((file) => resolve(context.cwd, file))
-      : (await findTestFiles(dir, '**/*.k6.ts')).map((file) => join(dir, file));
+  const scripts = await resolveScripts(named, dir, context.cwd);
 
-  for (const script of scripts) if (!existsSync(script)) fail(`No such script: ${script}`);
   if (scripts.length === 0) {
     info(`No *.k6.ts scripts in ${relative(context.cwd, dir) || '.'}.`);
     return 0;
@@ -56,36 +121,24 @@ export async function runK6(argv: readonly string[], context: RunContext): Promi
   const k6 = await ensureK6(context.cwd);
   if (k6 === undefined) return 1;
 
+  const preparedScripts = await prepareScripts(scripts);
   let failed = 0;
-  for (const script of scripts) {
-    // Beside the script, so a k6 open('./data.json') still resolves.
-    const outfile = join(
-      dirname(script),
-      `${K6_BUNDLE_PREFIX}${process.pid}-${basename(script, '.ts')}.mjs`,
-    );
-    step(`k6 run ${relative(context.cwd, script)}`);
-    try {
-      await bundle({
-        entryPoints: [script],
-        outfile,
-        platform: 'neutral',
-        target: 'es2022',
-        mainFields: ['module', 'main'],
-        external: K6_EXTERNAL,
-      });
-      const result = spawnSync(k6, ['run', ...k6Args, outfile], {
-        cwd: dirname(script),
-        stdio: 'inherit',
-        env: { ...process.env, BASE_URL: process.env['BASE_URL'] ?? DEFAULT_BASE_URL },
-      });
-      if ((result.status ?? 1) !== 0) failed += 1;
-    } finally {
-      await rm(outfile, { force: true });
+
+  try {
+    for (const prepared of preparedScripts) {
+      if (!executeScript(k6, prepared, k6Args, context.cwd)) {
+        failed += 1;
+      }
     }
+  } finally {
+    await Promise.all(preparedScripts.map(({ outfile }) => rm(outfile, { force: true })));
   }
 
-  if (failed > 0)
+  if (failed > 0) {
     error(`${failed} of ${scripts.length} load test${scripts.length === 1 ? '' : 's'} failed.`);
-  else ok(`${scripts.length} load test${scripts.length === 1 ? '' : 's'} passed.`);
-  return failed > 0 ? 1 : 0;
+    return 1;
+  }
+
+  ok(`${scripts.length} load test${scripts.length === 1 ? '' : 's'} passed.`);
+  return 0;
 }

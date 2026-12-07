@@ -21,5 +21,5 @@ export async function findTestFiles(dir: string, pattern: string): Promise<strin
   })) {
     found.push(file);
   }
-  return found.toSorted();
+  return found.toSorted((a, b) => a.localeCompare(b));
 }

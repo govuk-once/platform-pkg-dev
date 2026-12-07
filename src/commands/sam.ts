@@ -100,12 +100,14 @@ export async function runSamSynth(argv: readonly string[], context: RunContext):
   // The SAM app (bin/sam.app.ts, from `dev cdk:init --sam`) by default; a named
   // entry if given; otherwise cdk.json's own app. All run through `dev cdk:app`.
   const samApp = join(target, 'bin', 'sam.app.ts');
-  const entry =
-    positionals[0] === undefined
-      ? existsSync(samApp)
-        ? samApp
-        : undefined
-      : join(context.cwd, positionals[0]);
+  let entry: string | undefined;
+  if (positionals[0] === undefined) {
+    if (existsSync(samApp)) {
+      entry = samApp;
+    }
+  } else {
+    entry = join(context.cwd, positionals[0]);
+  }
 
   if (entry === undefined) {
     step('Synthesising with SAM_LOCAL=true (cdk.json app)');

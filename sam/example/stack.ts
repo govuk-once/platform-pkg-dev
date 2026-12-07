@@ -1,7 +1,7 @@
 import { Stack, type StackProps } from 'aws-cdk-lib';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Function, Runtime, Code } from 'aws-cdk-lib/aws-lambda';
-import { LambdaIntegration, RestApi } from 'aws-cdk-lib/aws-apigateway';
+import { LambdaIntegration, RestApi, AuthorizationType } from 'aws-cdk-lib/aws-apigateway';
 import type { Construct } from 'constructs';
 
 export class SAMExampleStack extends Stack {
@@ -22,12 +22,13 @@ export class SAMExampleStack extends Stack {
       },
     });
 
-    // Tag the Lambda so the SAMLocalAspect knows where the real source is
-    fn.node.addMetadata('sam:source-entry', 'sam/example/handler.ts');
-
     table.grantReadWriteData(fn);
 
-    const api = new RestApi(this, 'ItemsApi');
+    const api = new RestApi(this, 'ItemsApi', {
+      defaultMethodOptions: {
+        authorizationType: AuthorizationType.IAM,
+      },
+    });
     const items = api.root.addResource('items');
     const item = items.addResource('{id}');
 

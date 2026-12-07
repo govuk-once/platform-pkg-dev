@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Node/PNPM
-        uses: pnpm/setup@v2
+        uses: pnpm/setup@e62bed3a93faa9b07baad0c8f76b8391b86a3f89
         with:
           install: false
           runtime: node@24

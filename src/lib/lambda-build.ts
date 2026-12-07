@@ -22,6 +22,15 @@ interface LambdaResource {
   Metadata?: Record<string, unknown>;
 }
 
+/** Resolved Lambda resource and build output paths for a single `TARGET_HANDLER` bundle. */
+interface LambdaBuildTarget {
+  id: string;
+  resource: LambdaResource;
+  variables: Record<string, unknown>;
+  target: string;
+  outDir: string;
+}
+
 export interface BuildableTemplate {
   Resources?: Record<string, unknown>;
 }
@@ -88,7 +97,7 @@ export async function buildHandlers(
   samOut: string,
   repoRoot: string,
 ): Promise<number> {
-  let built = 0;
+  const items: LambdaBuildTarget[] = [];
 
   for (const [id, raw] of Object.entries(template.Resources ?? {})) {
     const resource = raw as LambdaResource;
@@ -96,18 +105,44 @@ export async function buildHandlers(
 
     const variables = resource.Properties?.Environment?.Variables;
     const target = variables?.['TARGET_HANDLER'];
-    if (typeof target !== 'string' || resource.Properties === undefined) continue;
+    if (
+      typeof target !== 'string' ||
+      resource.Properties === undefined ||
+      variables === undefined
+    ) {
+      continue;
+    }
 
-    const outDir = join(samOut, 'built', id);
-    await mkdir(outDir, { recursive: true });
-    await bundleHandler(join(repoRoot, target), join(outDir, 'index.js'), repoRoot);
-
-    resource.Properties.Handler = 'index.handler';
-    delete variables?.['TARGET_HANDLER'];
-    // SAM CLI reads a CDK function's code location from this, relative to the template.
-    resource.Metadata = { ...resource.Metadata, 'aws:asset:path': relative(samOut, outDir) };
-    built += 1;
+    items.push({
+      id,
+      resource,
+      variables,
+      target,
+      outDir: join(samOut, 'built', id),
+    });
   }
 
-  return built;
+  await Promise.all(items.map((item) => buildSingleHandler(item, samOut, repoRoot)));
+  return items.length;
+}
+
+/**
+ * Bundles a single wrapped Lambda function into `<samOut>/built/<id>/index.js`
+ * and updates its template properties and SAM asset metadata.
+ */
+async function buildSingleHandler(
+  item: LambdaBuildTarget,
+  samOut: string,
+  repoRoot: string,
+): Promise<void> {
+  const { resource, variables, target, outDir } = item;
+  await mkdir(outDir, { recursive: true });
+  await bundleHandler(join(repoRoot, target), join(outDir, 'index.js'), repoRoot);
+
+  if (resource.Properties !== undefined) {
+    resource.Properties.Handler = 'index.handler';
+  }
+  delete variables['TARGET_HANDLER'];
+  // SAM CLI reads a CDK function's code location from this, relative to the template.
+  resource.Metadata = { ...resource.Metadata, 'aws:asset:path': relative(samOut, outDir) };
 }

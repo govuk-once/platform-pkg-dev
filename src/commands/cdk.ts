@@ -129,27 +129,17 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
     const stacksDir = join('lib', 'stacks', 'sam');
     await mkdir(join(target, stacksDir), { recursive: true });
 
-    for (const ex of samExamples) {
-      const stackFile = SAM_STACKS[ex].file;
-      const content = substitute(
-        await readFileAsync(join(TEMPLATES_ROOT, 'sam-stacks', stackFile), 'utf8'),
-        vars,
-      );
-      await writeFile(join(target, stacksDir, stackFile), content, 'utf8');
-      ok(join(name, stacksDir, stackFile));
-
-      // Every example stack points sam:source-entry at src/sam/.
-      const handlerDir = join(FUNCTIONS_DIR, 'sam');
-      const handlerWritten = await renderTemplateDir(
-        `sam-handlers/${ex}`,
-        join(context.cwd, handlerDir),
-        vars,
-        { force: false },
-      );
-      for (const file of handlerWritten.written.toSorted()) ok(join(handlerDir, file));
-      for (const file of handlerWritten.skipped)
-        info(dim(`  skipped ${handlerDir}/${file} (exists)`));
-    }
+    await Promise.all(
+      samExamples.map((ex) =>
+        scaffoldSamExample(ex, {
+          name,
+          target,
+          stacksDir,
+          cwd: context.cwd,
+          vars,
+        }),
+      ),
+    );
 
     await writeFile(join(target, 'bin', 'sam.app.ts'), buildSamApp(samExamples), 'utf8');
     ok(join(name, 'bin', 'sam.app.ts'));
@@ -185,6 +175,41 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
   }
 
   return 0;
+}
+
+/**
+ * Scaffolds a single SAM example stack and its handler templates, reporting
+ * written and skipped files as each step completes.
+ */
+async function scaffoldSamExample(
+  ex: SamExample,
+  options: {
+    name: string;
+    target: string;
+    stacksDir: string;
+    cwd: string;
+    vars: { packageName: string; stackId: string };
+  },
+): Promise<void> {
+  const { name, target, stacksDir, cwd, vars } = options;
+  const stackFile = SAM_STACKS[ex].file;
+  const rawTemplate = await readFileAsync(join(TEMPLATES_ROOT, 'sam-stacks', stackFile), 'utf8');
+  const content = substitute(rawTemplate, vars);
+  await writeFile(join(target, stacksDir, stackFile), content, 'utf8');
+  ok(join(name, stacksDir, stackFile));
+
+  // Every example stack points sam:source-entry at src/sam/.
+  const handlerDir = join(FUNCTIONS_DIR, 'sam');
+  const handlerWritten = await renderTemplateDir(
+    `sam-handlers/${ex}`,
+    join(cwd, handlerDir),
+    vars,
+    { force: false },
+  );
+  for (const file of handlerWritten.written.toSorted()) ok(join(handlerDir, file));
+  for (const file of handlerWritten.skipped) {
+    info(dim(`  skipped ${handlerDir}/${file} (exists)`));
+  }
 }
 
 /** The CDK CLI from the package's own node_modules, not whatever is on PATH. */

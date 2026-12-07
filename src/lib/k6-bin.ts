@@ -23,14 +23,31 @@ export interface K6Asset {
   readonly kind: 'zip' | 'tar.gz';
 }
 
+const FIXED_ENV = {
+  ...process.env,
+  PATH: '/usr/bin:/bin',
+};
+
 /** The release archive for a platform, or undefined where k6 ships none we pin. */
 export function k6Asset(
   version: string,
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): K6Asset | undefined {
-  const os = platform === 'darwin' ? 'macos' : platform === 'linux' ? 'linux' : undefined;
-  const cpu = arch === 'arm64' ? 'arm64' : arch === 'x64' ? 'amd64' : undefined;
+  let os: 'macos' | 'linux' | undefined;
+  if (platform === 'darwin') {
+    os = 'macos';
+  } else if (platform === 'linux') {
+    os = 'linux';
+  }
+
+  let cpu: 'arm64' | 'amd64' | undefined;
+  if (arch === 'arm64') {
+    cpu = 'arm64';
+  } else if (arch === 'x64') {
+    cpu = 'amd64';
+  }
+
   if (os === undefined || cpu === undefined) return undefined;
 
   const base = `k6-v${version}-${os}-${cpu}`;
@@ -75,8 +92,8 @@ async function download(pin: BinaryPin, asset: K6Asset, into: string): Promise<b
     writeFileSync(file, archive);
     const extract =
       asset.kind === 'zip'
-        ? spawnSync('unzip', ['-q', file, '-d', work])
-        : spawnSync('tar', ['-xzf', file, '-C', work]);
+        ? spawnSync('unzip', ['-q', file, '-d', work], { env: FIXED_ENV })
+        : spawnSync('tar', ['-xzf', file, '-C', work], { env: FIXED_ENV });
     const binary = join(work, asset.binary);
     if ((extract.status ?? 1) !== 0 || !existsSync(binary)) {
       error(`Could not extract k6 from ${asset.name}.`);
