@@ -92,8 +92,8 @@ async function download(pin: BinaryPin, asset: K6Asset, into: string): Promise<b
     writeFileSync(file, archive);
     const extract =
       asset.kind === 'zip'
-        ? spawnSync('unzip', ['-q', file, '-d', work], { env: FIXED_ENV })
-        : spawnSync('tar', ['-xzf', file, '-C', work], { env: FIXED_ENV });
+        ? spawnSync('/usr/bin/unzip', ['-q', file, '-d', work], { env: FIXED_ENV })
+        : spawnSync('/usr/bin/tar', ['-xzf', file, '-C', work], { env: FIXED_ENV });
     const binary = join(work, asset.binary);
     if ((extract.status ?? 1) !== 0 || !existsSync(binary)) {
       error(`Could not extract k6 from ${asset.name}.`);
