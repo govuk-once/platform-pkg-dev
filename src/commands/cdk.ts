@@ -181,7 +181,7 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
  * Scaffolds a single SAM example stack and its handler templates, reporting
  * written and skipped files as each step completes.
  */
-async function scaffoldSamExample(
+export async function scaffoldSamExample(
   ex: SamExample,
   options: {
     name: string;

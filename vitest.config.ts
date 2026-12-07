@@ -7,7 +7,7 @@ export default devVitestConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts', 'sam/**/*.ts', 'scripts/**/*.js'],
-      exclude: ['**/*.test.ts', 'sam/example/**'],
+      exclude: ['**/*.test.ts', 'sam/example/**', 'src/lib/testing/**'],
       reporter: ['text-summary', 'lcov'],
     },
   },
