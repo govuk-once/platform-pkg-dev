@@ -42,6 +42,11 @@ function writeSpec(spec: unknown = SPEC, path = join('docs', 'openapi.json')): v
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('SAM_PORT', undefined);
+  // A git hook (running the tests via `dev test`) can export these; they would
+  // point the temporary repo's git init / git add at the real repository.
+  for (const name of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'GIT_PREFIX']) {
+    vi.stubEnv(name, undefined);
+  }
   cwd = mkdtempSync(join(tmpdir(), 'dev-bruno-'));
 });
 afterEach(() => {

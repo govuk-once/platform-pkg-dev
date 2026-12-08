@@ -1,11 +1,20 @@
 import { parseDocument } from 'yaml';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderConfig, renderDetachedConfig } from './pre-commit.js';
 
 type Config = { repos: { hooks: { id: string; entry?: string; always_run?: boolean }[] }[] };
 
 const hooks = (yaml: string) =>
   (parseDocument(yaml).toJSON() as Config).repos.flatMap((repo) => repo.hooks);
+
+// DEV_BIN overrides the dev binary in hook entries, and is set when the tests run
+// from a git hook or the dev shim; these assert the default.
+beforeEach(() => {
+  vi.stubEnv('DEV_BIN', undefined);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('the dev-bruno hook', () => {
   it('runs `dev bruno --stage` on every commit, first of the dev hooks', async () => {
