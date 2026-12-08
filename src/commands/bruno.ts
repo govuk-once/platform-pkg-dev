@@ -128,7 +128,7 @@ export async function runBruno(argv: readonly string[], context: RunContext): Pr
 
   if (values.stage === true && changed.length > 0) {
     // As a hook: stage the collection with the commit, like the spec it came from.
-    const add = spawnSync('git', ['add', '--all', '--', outRel], {
+    const add = spawnSync('/usr/bin/git', ['add', '--all', '--', outRel], {
       cwd: context.cwd,
       stdio: 'inherit',
     });
