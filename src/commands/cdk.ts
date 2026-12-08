@@ -198,7 +198,7 @@ export async function scaffoldSamExample(
   await writeFile(join(target, stacksDir, stackFile), content, 'utf8');
   ok(join(name, stacksDir, stackFile));
 
-  // Every example stack points sam:source-entry at src/sam/.
+  // Every example stack's NodejsFunction entries are in src/sam/.
   const handlerDir = join(FUNCTIONS_DIR, 'sam');
   const handlerWritten = await renderTemplateDir(
     `sam-handlers/${ex}`,

@@ -18,6 +18,11 @@ export function readDotenv(cwd: string): Readonly<Record<string, string>> {
     return {};
   }
 
+  return parseDotenv(raw);
+}
+
+/** Parses .env-format text: KEY=value lines, comments and blank lines skipped. */
+export function parseDotenv(raw: string): Readonly<Record<string, string>> {
   const values: Record<string, string> = {};
 
   for (const line of raw.split('\n')) {
@@ -46,6 +51,14 @@ export function readDotenv(cwd: string): Readonly<Record<string, string>> {
   return values;
 }
 
+/**
+ * A value from the environment or the package's .env, the environment winning -
+ * so a one-off `SAM_PORT=3100 dev sam:start` overrides the file.
+ */
+export function envValue(name: string, cwd: string): string | undefined {
+  return process.env[name] ?? readDotenv(cwd)[name];
+}
+
 /** Values that mean "off" when a flag is present but disabled. */
 const FALSEY = new Set(['', '0', 'false', 'no', 'off']);
 
@@ -56,8 +69,7 @@ const FALSEY = new Set(['', '0', 'false', 'no', 'off']);
  * overrides the file.
  */
 export function flagEnabled(name: string, cwd: string): boolean {
-  const fromEnv = process.env[name];
-  const value = fromEnv ?? readDotenv(cwd)[name];
+  const value = envValue(name, cwd);
 
   if (value === undefined) return false;
   return !FALSEY.has(value.trim().toLowerCase());
