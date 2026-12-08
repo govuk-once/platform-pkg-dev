@@ -61,7 +61,6 @@ jobs:
       - name: Run SonarQube Scan
         id: sonar-scan
         uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
-        continue-on-error: true
         with:
           args: >
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
@@ -70,7 +69,6 @@ jobs:
           SONAR_HOST_URL: https://sonarcloud.io
 
       - name: SonarCloud Security Findings to Jira
-        continue-on-error: true
         if: ${{ success() && github.event_name == 'pull_request'}}
         env:
           SONAR_URL: https://sonarcloud.io
