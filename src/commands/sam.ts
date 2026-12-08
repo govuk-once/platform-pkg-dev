@@ -313,7 +313,12 @@ export async function runSamStart(argv: readonly string[], context: RunContext):
 
   // Init local resources (using the dev package's init script)
   step('Provisioning local resources');
-  const initScript = join(SAM_DIST_DIR, 'init-local-resources.js');
+  // Compiled in dist/sam/, or the source itself when this runs from source
+  // (Node strips its types; its only local import is type-only).
+  const compiledInit = join(SAM_DIST_DIR, 'init-local-resources.js');
+  const initScript = existsSync(compiledInit)
+    ? compiledInit
+    : join(SAM_PKG_DIR, 'init-local-resources.ts');
   const initResult = spawnSync('node', [initScript], {
     cwd: context.cwd,
     stdio: 'inherit',

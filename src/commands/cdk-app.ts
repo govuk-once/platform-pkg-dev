@@ -21,8 +21,16 @@ TypeScript project. Installed packages are left out of the bundle and load from
 node_modules as normal.
 `;
 
-/** Compiled sam/capture-entries.ts, preloaded on SAM_LOCAL synths. */
-const CAPTURE_ENTRIES = fileURLToPath(new URL('../sam/capture-entries.js', import.meta.url));
+/**
+ * sam/capture-entries, preloaded on SAM_LOCAL synths: compiled in dist/sam/, or
+ * the source itself when this runs from source (Node strips its types).
+ */
+const COMPILED_CAPTURE_ENTRIES = fileURLToPath(
+  new URL('../sam/capture-entries.js', import.meta.url),
+);
+const CAPTURE_ENTRIES = existsSync(COMPILED_CAPTURE_ENTRIES)
+  ? COMPILED_CAPTURE_ENTRIES
+  : fileURLToPath(new URL('../../sam/capture-entries.ts', import.meta.url));
 
 /** Prefix of the temporary bundle; also listed in the generated .gitignore. */
 export const BUNDLE_PREFIX = '.cdk-app-';

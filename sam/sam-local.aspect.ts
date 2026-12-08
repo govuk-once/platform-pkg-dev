@@ -20,7 +20,11 @@ import type {
 
 const WRAPPER_SCOPE_ID = 'SAMWrapperCode';
 const __compiledDir = path.dirname(fileURLToPath(import.meta.url));
-const __samDir = path.resolve(__compiledDir, '../../sam');
+// The raw sam/ files (wrapper.mjs): beside this file when it runs from source,
+// two levels up from the compiled dist/sam/.
+const __samDir = fs.existsSync(path.join(__compiledDir, 'wrapper.mjs'))
+  ? __compiledDir
+  : path.resolve(__compiledDir, '../../sam');
 
 const ASSET_EXCLUDES = [
   '.git',

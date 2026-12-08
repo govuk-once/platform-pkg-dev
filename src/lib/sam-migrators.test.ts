@@ -24,10 +24,21 @@ describe('findMigrators', () => {
   });
 });
 
+describe('findMigrators, on an empty template', () => {
+  it('finds none', () => {
+    expect(findMigrators({})).toEqual([]);
+  });
+});
+
 describe('invokeError', () => {
   it('reports the Lambda error response sam local invoke prints', () => {
     const stdout = '{"errorType":"Error","errorMessage":"relation exists","trace":[]}\n';
     expect(invokeError(stdout)).toBe('Error: relation exists');
+  });
+
+  it('reports an error response without a type, or with a non-string message', () => {
+    expect(invokeError('{"errorMessage":"boom"}')).toBe('Error: boom');
+    expect(invokeError('{"errorType":"Bad","errorMessage":{"code":1}}')).toBe('Bad: {"code":1}');
   });
 
   it('treats any other response as success', () => {
