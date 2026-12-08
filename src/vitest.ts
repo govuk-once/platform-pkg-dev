@@ -12,7 +12,36 @@ const BASE: ViteUserConfig = defineConfig({
     // Both layouts, because packages differ: platform-pkg-dev keeps tests beside the
     // source, while a published package usually keeps them in test/.
     include: ['src/**/*.{test,spec}.ts', 'test/**/*.{test,spec}.ts'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/docs/**', '**/cdk.out/**', '**/coverage/**'],
+    exclude: [
+      '**/sam/.aws-sam/**',
+      '**/.aws-sam/**',
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/docs/**',
+      '**/cdk.out/**',
+      '**/coverage/**',
+    ],
+
+    // Vitest coverage does not automatically inherit test.exclude, and leaving
+    // coverage.include unset lets V8 coverage scan staged SAM artifacts
+    // (such as sam/.aws-sam/.../*.ts) where Rolldown can fail on TS syntax.
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov'],
+      include: ['src/**/*.ts'],
+      exclude: [
+        '**/src/vitest.ts',
+        '**/sam/.aws-sam/**',
+        '**/.aws-sam/**',
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/docs/**',
+        '**/cdk.out/**',
+        '**/coverage/**',
+        '**/*.{test,spec}.ts',
+        '**/test/**',
+      ],
+    },
 
     // Explicit imports rather than globals: a test file that imports `expect`
     // is one the type checker and the editor can follow.

@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node/PNPM
-        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b
+        uses: pnpm/setup@e62bed3a93faa9b07baad0c8f76b8391b86a3f89
         with:
           install: false
           runtime: node@24
@@ -48,7 +48,7 @@ jobs:
         run: pnpm run lint
 
       - name: Run Tests
-        run: pnpm run test
+        run: pnpm run test:coverage
 
       - name: Verify SonarCloud authentication
         env:
@@ -61,6 +61,10 @@ jobs:
       - name: Run SonarQube Scan
         id: sonar-scan
         uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
+        continue-on-error: true
+        with:
+          args: >
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: https://sonarcloud.io

@@ -6,5 +6,7 @@
   // cdk/ has its own tsconfig (bundler module resolution, no emit); `dev typecheck`
   // checks it separately.
   "include": ["src/**/*", "packages/**/*"],
-  "exclude": ["node_modules", "dist"]
+  // Load (*.k6.ts) and feature-step (*.steps.ts) files run under k6 and Cucumber,
+  // never from dist; src/tsconfig.json type-checks them, with k6's types.
+  "exclude": ["node_modules", "dist", "**/*.k6.ts", "**/*.steps.ts"]
 }
