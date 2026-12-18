@@ -1,0 +1,77 @@
+# Architecture diagram for {{packageName}}, in awsdac (AWS diagram-as-code) format:
+# https://github.com/awslabs/diagram-as-code/blob/main/doc/introduction.md
+#
+# `dev docs:arch` renders it to docs/aws-dac.png, and the dev-docs-arch pre-commit
+# hook does so whenever this file changes, staging the image with it.
+#
+# Layout is the tree under Resources: every resource is reachable from Canvas,
+# a resource with Children is drawn as a group around them, and Direction /
+# Align arrange those children. AWS::Diagram::HorizontalStack and VerticalStack
+# are invisible groups for positioning. Links join any two resources;
+# `Type: orthogonal` draws them with right angles.
+Diagram:
+  DefinitionFiles:
+    # Pinned to the awsdac release the dev package installs, so the icons and
+    # their names cannot change under you.
+    - Type: URL
+      Url: 'https://raw.githubusercontent.com/awslabs/diagram-as-code/da4efc00b55e6158b913e24952262edf8c61d496/definitions/definition-for-aws-icons-light.yaml'
+
+  Resources:
+    Canvas:
+      Type: AWS::Diagram::Canvas
+      Direction: vertical
+      Children:
+        - User
+        - AWSCloud
+
+    User:
+      Type: AWS::Diagram::Resource
+      Preset: User
+
+    AWSCloud:
+      Type: AWS::Diagram::Cloud
+      Preset: AWSCloudNoLogo
+      Children:
+        - Region
+
+    Region:
+      Type: AWS::Region
+      Title: eu-west-2
+      Direction: horizontal
+      Children:
+        - Api
+        - Handler
+        - Table
+
+    Api:
+      Type: AWS::Diagram::Resource
+      Preset: Amazon API Gateway
+      Title: Api
+
+    Handler:
+      Type: AWS::Lambda::Function
+      Title: Handler
+
+    Table:
+      Type: AWS::DynamoDB::Table
+      Title: Table
+
+  Links:
+    - Source: User
+      SourcePosition: S
+      Target: Api
+      TargetPosition: N
+      TargetArrowHead:
+        Type: Open
+    - Source: Api
+      SourcePosition: E
+      Target: Handler
+      TargetPosition: W
+      TargetArrowHead:
+        Type: Open
+    - Source: Handler
+      SourcePosition: E
+      Target: Table
+      TargetPosition: W
+      TargetArrowHead:
+        Type: Open

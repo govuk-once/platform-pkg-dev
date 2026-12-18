@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assumeRole, verifyCredentials } from '../lib/gds.js';
+import { withPackageBins } from '../lib/package-bins.js';
 import { bold, dim, fail, info, ok, step } from '../lib/log.js';
 import type { RunContext } from './run.js';
 
@@ -149,7 +150,12 @@ export async function runSynth(argv: readonly string[], context: RunContext): Pr
   const result = spawnSync(cdk, ['synth', '--quiet', ...positionals], {
     cwd: cdkDir,
     stdio: 'inherit',
-    env: { ...process.env, ...credentials, CDK_DEFAULT_REGION: region },
+    // The package's bins on PATH, so cdk.json's app command (say `tsx ...`) is found.
+    env: withPackageBins(context.cwd, {
+      ...process.env,
+      ...credentials,
+      CDK_DEFAULT_REGION: region,
+    }),
   });
 
   if (result.error !== undefined) fail(`Failed to run cdk: ${result.error.message}`);

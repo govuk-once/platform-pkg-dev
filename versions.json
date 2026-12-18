@@ -50,7 +50,7 @@
   },
   "$versionUrlComment": "Where `dev sync` looks for the latest platform-pkg-dev version: a plain-text file containing just the version, served next to start.sh. Override with DEV_VERSION_URL. Set to null to disable the check.",
   "versionUrl": "https://raw.githubusercontent.com/govuk-once/platform-pkg-dev/main/VERSION",
-  "$binariesComment": "Standalone binaries the dev CLI downloads on first use into node_modules/.bin, cached in ~/.gds-dev/cache. Each is pinned by version and by the digest (sha256:<hex>, the form Docker digests take) of every platform's release archive, copied from the publisher's own checksums file; a download that does not match is refused.",
+  "$binariesComment": "Standalone binaries the dev CLI downloads on first use into node_modules/.bin, cached in ~/.gds-dev/cache. Each is pinned by version and by the digest (sha256:<hex>, the form Docker digests take) of every platform's release archive, copied from the publisher's own checksums file where it publishes one (awsdac does not, so its digests were taken from the downloaded release); a download that does not match is refused.",
   "binaries": {
     "k6": {
       "version": "2.4.0",
@@ -60,6 +60,16 @@
         "k6-v2.4.0-macos-amd64.zip": "sha256:e4ab42bf4546fb13d54008dee1d018a37ff74f74536da27496c12cc1dfedfd59",
         "k6-v2.4.0-linux-arm64.tar.gz": "sha256:7bb415f59d81ad649a86f6da6b3e1bd2e4e64e84909deef13e9bca70608abccb",
         "k6-v2.4.0-linux-amd64.tar.gz": "sha256:5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87"
+      }
+    },
+    "awsdac": {
+      "version": "0.24",
+      "url": "https://github.com/awslabs/diagram-as-code/releases/download/v{version}/{asset}",
+      "digests": {
+        "awsdac-v0.24_darwin-arm64.zip": "sha256:683b18dca0ff0418428e605a9385bb6350d38751d1dd4ac8843b408d45a9bd50",
+        "awsdac-v0.24_darwin-amd64.zip": "sha256:44c771b174cecee1e64f757d52af8e484379a17656472a91f59eb1a7eaebe3cd",
+        "awsdac-v0.24_linux-arm64.zip": "sha256:2731757b3d5671e67fdb0db9ec337617ceb06f9a0620b323bf56295b44442aa0",
+        "awsdac-v0.24_linux-amd64.zip": "sha256:597fc1b24af040f1bd3eaf33cb2c63bd0d2f50599faf74ff5c60ea5f870eb49c"
       }
     }
   },

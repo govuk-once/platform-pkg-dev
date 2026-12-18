@@ -5,6 +5,8 @@ const runBruno = vi.fn(async () => 0);
 const runToggleLocal = vi.fn(() => 0);
 const runSamMigrate = vi.fn(async () => 0);
 vi.mock('./commands/bruno.js', () => ({ BRUNO_USAGE: 'bruno usage', runBruno }));
+const runDocsArch = vi.fn(async () => 0);
+vi.mock('./commands/docs-arch.js', () => ({ DOCS_ARCH_USAGE: 'docs:arch usage', runDocsArch }));
 vi.mock('./commands/toggle-local.js', () => ({
   TOGGLE_LOCAL_USAGE: 'toggle-local usage',
   runToggleLocal,
@@ -45,6 +47,7 @@ afterEach(() => {
 describe('dev CLI', () => {
   it.each([
     ['bruno', runBruno],
+    ['docs:arch', runDocsArch],
     ['sam:migrate', runSamMigrate],
     ['toggle-local', runToggleLocal],
   ])('dispatches %s with the package as its working directory', async (command, run) => {
@@ -56,6 +59,7 @@ describe('dev CLI', () => {
 
   it.each([
     ['bruno', 'bruno usage'],
+    ['docs:arch', 'docs:arch usage'],
     ['toggle-local', 'toggle-local usage'],
     ['sam:migrate', 'sam usage'],
   ])('prints the usage for `help %s`', async (topic, usage) => {
@@ -66,7 +70,7 @@ describe('dev CLI', () => {
   it('lists the new commands in its own usage', async () => {
     await dev('help');
     const usage = String(info.mock.calls[0]?.[0]);
-    for (const command of ['bruno', 'toggle-local', 'sam:migrate'])
+    for (const command of ['bruno', 'docs:arch', 'toggle-local', 'sam:migrate'])
       expect(usage).toContain(command);
   });
 });

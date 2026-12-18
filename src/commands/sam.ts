@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { bold, dim, fail, info, ok, step, warn } from '../lib/log.js';
 import { buildHandlers } from '../lib/lambda-build.js';
+import { withPackageBins } from '../lib/package-bins.js';
 import { DEFAULT_SAM_PORT, samPort } from '../lib/sam-local.js';
 import { findMigrators, invokeError } from '../lib/sam-migrators.js';
 import type { RunContext } from './run.js';
@@ -145,7 +146,8 @@ export async function runSamSynth(argv: readonly string[], context: RunContext):
   const result = spawnSync(cdk, cdkArgs, {
     cwd: target,
     stdio: 'inherit',
-    env: {
+    // The package's bins on PATH, so cdk.json's app command (say `tsx ...`) is found.
+    env: withPackageBins(context.cwd, {
       ...process.env,
       // An app that takes its stack env from these (e.g. a deploy app's
       // region-specific resources) synthesises without credentials; a region
@@ -155,7 +157,7 @@ export async function runSamSynth(argv: readonly string[], context: RunContext):
       AWS_REGION: process.env['AWS_REGION'] ?? process.env['AWS_DEFAULT_REGION'] ?? SAM_REGION,
       SAM_LOCAL: 'true',
       SAM_REPO_ROOT: context.cwd,
-    },
+    }),
   });
 
   if (result.error !== undefined) fail(`Failed to run cdk synth: ${result.error.message}`);
