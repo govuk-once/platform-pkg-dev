@@ -308,7 +308,7 @@ async function confirmOverwrites(
   const existing = [...new Set(planned)]
     .filter((file) => !isSeedFile(file))
     .filter((file) => existsSync(join(targetDir, file)))
-    .toSorted();
+    .toSorted((a, b) => a.localeCompare(b));
 
   if (existing.length === 0) return true;
 
@@ -471,8 +471,9 @@ async function scaffold(
 
   const { written, skipped } = mergeReports(reports);
 
-  for (const file of written.toSorted()) ok(file);
-  for (const file of skipped.toSorted()) warn(`${file} (exists, left alone)`);
+  for (const file of written.toSorted((a, b) => a.localeCompare(b))) ok(file);
+  for (const file of skipped.toSorted((a, b) => a.localeCompare(b)))
+    warn(`${file} (exists, left alone)`);
 
   runTool('oxfmt', ['.'], { cwd: targetDir, stdio: 'ignore' });
 
@@ -578,8 +579,9 @@ async function scaffoldDetached(
 
   const { written, skipped } = mergeReports(reports);
 
-  for (const file of written.toSorted()) ok(file);
-  for (const file of skipped.toSorted()) warn(`${file} (exists, left alone)`);
+  for (const file of written.toSorted((a, b) => a.localeCompare(b))) ok(file);
+  for (const file of skipped.toSorted((a, b) => a.localeCompare(b)))
+    warn(`${file} (exists, left alone)`);
 
   // Format with oxfmt (resolved from platform-pkg-dev at scaffold time)
   runTool('oxfmt', ['.'], { cwd: targetDir, stdio: 'ignore' });

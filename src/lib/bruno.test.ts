@@ -52,7 +52,7 @@ const files = brunoCollection(spec, {
 
 describe('brunoCollection', () => {
   it('writes one request per operation into api/, named by operationId', () => {
-    expect(Object.keys(files.generated).toSorted()).toEqual([
+    expect(Object.keys(files.generated).toSorted((a, b) => a.localeCompare(b))).toEqual([
       'api/exchangeIdentifier.bru',
       'api/get-health.bru',
       'api/linkIdentifier.bru',

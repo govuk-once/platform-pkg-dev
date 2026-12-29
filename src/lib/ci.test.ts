@@ -30,7 +30,9 @@ describe('skipsInPipeline', () => {
     const switches = Object.entries(PIPELINE_SKIPS).filter(
       ([, value]) => typeof value === 'boolean',
     );
-    expect(switches.map(([key]) => key).toSorted()).toEqual(steps.toSorted());
+    expect(switches.map(([key]) => key).toSorted((a, b) => a.localeCompare(b))).toEqual(
+      steps.toSorted((a, b) => a.localeCompare(b)),
+    );
     expect(PIPELINE_SKIPS['preCommitHooks']).toEqual(expect.arrayContaining([expect.any(String)]));
   });
 });

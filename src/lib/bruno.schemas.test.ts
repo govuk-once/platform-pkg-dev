@@ -80,9 +80,8 @@ describe('brunoCollection request values', () => {
   });
 
   it('writes just the collection for a spec with no paths', () => {
-    expect(Object.keys(brunoCollection({}, OPTIONS).generated).toSorted()).toEqual([
-      'bruno.json',
-      'collection.bru',
-    ]);
+    expect(
+      Object.keys(brunoCollection({}, OPTIONS).generated).toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual(['bruno.json', 'collection.bru']);
   });
 });

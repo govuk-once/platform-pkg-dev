@@ -119,7 +119,7 @@ describe('runSamSynth', () => {
     expect(api.Resources['ApiFn']?.Properties?.['Handler']).toBe('.sam/wrapper.handler');
 
     const combined = template('sam-combined.template.json');
-    expect(Object.keys(combined.Resources).toSorted()).toEqual([
+    expect(Object.keys(combined.Resources).toSorted((a, b) => a.localeCompare(b))).toEqual([
       'ApiFn',
       'OtherTable',
       'WorkQueue',

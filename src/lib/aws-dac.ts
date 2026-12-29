@@ -135,8 +135,12 @@ function columns(
   links: readonly (readonly [string, string])[],
   nodes: Map<string, Node>,
 ): string[][] {
-  const flow = ids.filter((id) => nodes.get(id)?.look.infra !== true).toSorted();
-  const infra = ids.filter((id) => nodes.get(id)?.look.infra === true).toSorted();
+  const flow = ids
+    .filter((id) => nodes.get(id)?.look.infra !== true)
+    .toSorted((a, b) => a.localeCompare(b));
+  const infra = ids
+    .filter((id) => nodes.get(id)?.look.infra === true)
+    .toSorted((a, b) => a.localeCompare(b));
   const inside = links.filter(([from, to]) => flow.includes(from) && flow.includes(to));
   const depth = new Map(flow.map((id) => [id, 0]));
   // At most one pass per resource: enough for any chain, and bounded on a cycle.
@@ -206,7 +210,9 @@ export function buildAwsDac(
       }
     }
   }
-  const links = [...linkKeys].toSorted().map((key) => key.split('|') as [string, string]);
+  const links = [...linkKeys]
+    .toSorted((a, b) => a.localeCompare(b))
+    .map((key) => key.split('|') as [string, string]);
 
   const stackOf = (id: string): string => nodes.get(id)?.stack ?? '';
   const order = orderStacks(

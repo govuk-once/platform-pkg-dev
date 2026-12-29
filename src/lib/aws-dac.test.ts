@@ -113,7 +113,13 @@ describe('buildAwsDac', () => {
     const titles = Object.values(resources)
       .map((r) => r.Title)
       .filter((t): t is string => t !== undefined && !/Stack$|^eu-west-2$/.test(t));
-    expect(titles.toSorted()).toEqual(['Api', 'Cluster', 'DataKey', 'GetHandler', 'Vpc']);
+    expect(titles.toSorted((a, b) => a.localeCompare(b))).toEqual([
+      'Api',
+      'Cluster',
+      'DataKey',
+      'GetHandler',
+      'Vpc',
+    ]);
     expect(resources['ApiStackGetHandler']).toEqual({
       Type: 'AWS::Lambda::Function',
       Title: 'GetHandler',

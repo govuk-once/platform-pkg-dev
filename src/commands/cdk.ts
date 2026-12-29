@@ -123,7 +123,7 @@ export async function runCdkInit(argv: readonly string[], context: RunContext): 
   // The main app is the same with or without SAM: bin/app.ts and lib/main.stack.ts,
   // with no SAM code in them. SAM gets an app of its own, bin/sam.app.ts.
   const written = await renderTemplateDir('cdk', target, vars, { force: true });
-  for (const file of written.written.toSorted()) ok(join(name, file));
+  for (const file of written.written.toSorted((a, b) => a.localeCompare(b))) ok(join(name, file));
 
   if (values.sam === true) {
     const stacksDir = join('lib', 'stacks', 'sam');
@@ -206,7 +206,8 @@ export async function scaffoldSamExample(
     vars,
     { force: false },
   );
-  for (const file of handlerWritten.written.toSorted()) ok(join(handlerDir, file));
+  for (const file of handlerWritten.written.toSorted((a, b) => a.localeCompare(b)))
+    ok(join(handlerDir, file));
   for (const file of handlerWritten.skipped) {
     info(dim(`  skipped ${handlerDir}/${file} (exists)`));
   }

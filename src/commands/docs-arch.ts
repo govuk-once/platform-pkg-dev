@@ -60,7 +60,9 @@ async function packageName(cwd: string): Promise<string> {
 async function draftFromCdk(cwd: string, assemblyPath: string): Promise<string> {
   const assembly = resolve(cwd, assemblyPath);
   const templates = existsSync(assembly)
-    ? (await readdir(assembly)).filter((file) => file.endsWith('.template.json')).toSorted()
+    ? (await readdir(assembly))
+        .filter((file) => file.endsWith('.template.json'))
+        .toSorted((a, b) => a.localeCompare(b))
     : [];
   if (templates.length === 0) {
     fail(
