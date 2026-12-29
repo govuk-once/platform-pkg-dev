@@ -62,6 +62,9 @@ function awsSdkExternals(declared: ReadonlySet<string>): Plugin {
   };
 }
 
+/** Runs first in a built bundle: UTC in place of SAM's unresolvable TZ. */
+export const LOCAL_TZ_FIX = "if (process.env.TZ === ':/etc/localtime') process.env.TZ = 'UTC';";
+
 async function bundleHandler(entry: string, outfile: string, repoRoot: string): Promise<void> {
   const pkgDir = packageDirFor(entry, repoRoot);
   const manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as {
@@ -81,6 +84,9 @@ async function bundleHandler(entry: string, outfile: string, repoRoot: string): 
     format: 'cjs',
     sourcemap: 'inline',
     logLevel: 'warning',
+    // As the hot-reload wrapper does: SAM's image sets TZ=:/etc/localtime, which
+    // Powertools cannot resolve; TZ is reserved, so it is set here, not in the template.
+    banner: { js: LOCAL_TZ_FIX },
     absWorkingDir: pkgDir,
     ...(existsSync(tsconfig) ? { tsconfig } : {}),
     plugins: [awsSdkExternals(new Set(Object.keys(manifest.dependencies ?? {})))],

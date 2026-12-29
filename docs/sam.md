@@ -16,7 +16,7 @@ This does everything: synths the CDK app with the SAM Aspect, starts LocalStack
 
 | Command                 | What it does                                            |
 | ----------------------- | ------------------------------------------------------- |
-| `dev sam:start [entry]` | Synth → LocalStack up → provision resources → start API |
+| `dev sam:start [entry...]` | Synth → LocalStack up → provision resources → start API, stream/queue consumers and local CDC |
 | `dev sam:synth [entry]` | Synthesise only (outputs to `cdk/.aws-sam/`)            |
 | `dev sam:migrate`       | Re-run the migrator Lambdas against the running stack   |
 | `dev sam:stop`          | Tear down LocalStack and clean up Lambda containers     |
@@ -213,9 +213,10 @@ Message sent: a1b2c3d4-...
 
 ### Triggering the consumer
 
-`sam local start-api` only serves API Gateway routes — it doesn't auto-poll SQS.
-To trigger the consumer Lambda with a test event, use `sam local invoke` in a
-separate terminal:
+`dev sam:start` delivers the queue to the consumer itself (see
+[Streams, queues and local CDC](#streams-queues-and-local-cdc)): send a message and the consumer's
+logs appear in the same terminal. To invoke it by hand with a test event instead, use
+`sam local invoke` in a separate terminal:
 
 ```sh
 # From the package root, invoke the consumer with a test SQS event
@@ -376,6 +377,61 @@ and `dev k6` follow it, unless `BASE_URL` is set.
 # .env
 SAM_PORT=3100
 ```
+
+The stream and queue consumers are served on `SAM_LAMBDA_PORT` (default 3001), the same way.
+`dev sam:start` refuses to start while its port is in use - a second one would rebuild the
+code the first is serving.
+
+### Several apps together
+
+Name more than one app entry and their stacks run as one local stack - say the main app and a
+decoupled one whose consumers read the main app's data:
+
+```bash
+dev sam:start ./cdk/bin/main.app.ts ./cdk/bin/decoupled.app.ts --built
+```
+
+### Streams, queues and local CDC
+
+`sam local start-api` only serves API routes; it never reads a stream or queue. So when the
+stacks have Lambda event source mappings, `dev sam:start` also runs `sam local start-lambda`
+and delivers to each function the way the Lambda service does:
+
+- **Kinesis** - each shard from the mapping's starting position (`LATEST`: what arrives after
+  `sam:start`), in batches of `batchSize`, as a `KinesisStreamEvent`. Reported item failures
+  retry from the first failed record; a function error retries the batch, halved first with
+  `bisectBatchOnError`; after `retryAttempts` the batch is skipped and, with an `onFailure` SQS
+  destination, AWS's failure record is sent there.
+- **SQS** - batches of up to `batchSize` as an `SQSEvent`. Processed messages are deleted, any
+  reported failed are left; on a function error the batch is left to come back after the
+  visibility timeout - and reach the dead-letter queue after `maxReceiveCount`, which
+  LocalStack applies.
+
+Each batch is logged in the `sam:start` terminal, with the function's own logs beside it.
+
+**Local CDC for Aurora DSQL.** When a stack gives DSQL a CDC target - a Kinesis stream that a
+role assumed by `dsql.amazonaws.com` may write to - `dev sam:start` captures the emulator's row
+changes onto that stream, as DSQL does in AWS. It reads the emulator's PostgreSQL write-ahead
+log through a logical replication slot (`test_decoding`, polled over SQL; the emulator runs with
+`wal_level=logical`), from just after the migrators, and puts one record per committed insert,
+update or delete:
+
+```json
+{
+  "source": "dev-local-cdc",
+  "schema": "public",
+  "table": "linked_identifiers",
+  "operation": "INSERT",
+  "new": { "id": "…", "service": "app" },
+  "old": null,
+  "transactionId": "746",
+  "commitTimestamp": "2026-12-29T15:30:17.900Z",
+  "lsn": "0/1550E78"
+}
+```
+
+This record shape is provisional: it carries what DSQL's CDC does, but is not yet matched to a
+record captured from a deployed environment.
 
 ### Migrator Lambdas
 

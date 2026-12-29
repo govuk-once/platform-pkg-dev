@@ -1,6 +1,6 @@
 {
   "name": "@govuk-connect/dev",
-  "version": "0.0.21",
+  "version": "0.0.23",
   "description": "Core development tooling for the Connect platform. Provides the `dev` CLI: owns TypeScript, Vitest and oxlint versions, scaffolds new packages via `dev init`, and runs the toolchain via wrapper commands.",
   "license": "MIT",
   "bin": {
@@ -72,6 +72,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "3.1161.0",
+    "@aws-sdk/client-kinesis": "3.1161.0",
     "@aws-sdk/client-kms": "3.1161.0",
     "@aws-sdk/client-sqs": "3.1161.0",
     "@aws-sdk/lib-dynamodb": "3.1161.0",

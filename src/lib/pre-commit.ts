@@ -278,8 +278,9 @@ export async function renderDetachedConfig(): Promise<string> {
     hook.set('id', id.replace('dev-', ''));
   }
 
-  // dev-bruno is the dev CLI's own generator, with no standalone tool to run instead.
+  // The dev CLI's own generators, with no standalone tool to run instead.
   removeHook(doc, 'dev-bruno');
+  removeHook(doc, 'dev-docs-arch');
 
   return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
 }

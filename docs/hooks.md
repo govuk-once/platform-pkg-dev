@@ -26,7 +26,7 @@ Per-clone: `core.hooksPath` is local git config, and hook environments live in `
 | validity  | `check-yaml`, `check-json`, `check-toml`, `check-merge-conflict`, `check-case-conflict`, `check-symlinks`, `check-executables-have-shebangs` |
 | safety    | `check-added-large-files`, `detect-private-key`, `no-commit-to-branch` (main/master)                                                         |
 | secrets   | `detect-secrets`, `semgrep` (`p/typescript`, `p/secrets`)                                                                                    |
-| generated | `dev bruno` - the Bruno collection from `docs/openapi.json`, when there is one                                                               |
+| generated | `dev bruno` - the Bruno collection from `docs/openapi.json`; `dev docs:arch` - `docs/aws-dac.yaml` rendered to `docs/aws-dac.png`            |
 | toolchain | `dev lint`, `dev typecheck`                                                                                                                  |
 
 **On push** — the slow half: `checkov` and `dev test`.
@@ -38,6 +38,14 @@ writes; open `docs/bruno/` in Bruno once ("Open Collection") and every operation
 Every value a request sends is a collection variable (`{{service}}`, ...) set from `docs/bruno.env`
 (`NAME=value` lines, `baseUrl` included) when you write one, else the spec's example, default or
 enum, else a placeholder. That file is committed, so keep secrets in Bruno's secret variables.
+
+`dev docs:arch` renders `docs/aws-dac.yaml`, an [awsdac](https://github.com/awslabs/diagram-as-code)
+(AWS diagram-as-code) file you write by hand, to `docs/aws-dac.png` with the official AWS icons. The
+hook runs only when that file changes, and stages the image with it. `dev docs:arch --init` writes a
+starter; `dev docs:arch --init --from-cdk` drafts one from the stacks `dev synth` leaves in `cdk/cdk.out`. The pinned awsdac is installed into `node_modules/.bin` on first use (verified against its
+SHA-256 in versions.json, cached in `~/.gds-dev/cache`); rendering fetches the AWS icon deck, which
+awsdac caches in `~/.cache/awsdac`. Neither the hook nor the command runs in a pipeline: it takes the
+committed image as it is.
 
 Both stages are preceded by `dev sync --check`.
 

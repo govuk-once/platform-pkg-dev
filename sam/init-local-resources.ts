@@ -11,6 +11,12 @@ import {
 } from '@aws-sdk/client-dynamodb';
 import { SQSClient, CreateQueueCommand, QueueNameExists } from '@aws-sdk/client-sqs';
 import {
+  CreateStreamCommand,
+  KinesisClient,
+  ResourceInUseException as StreamInUseException,
+  waitUntilStreamExists,
+} from '@aws-sdk/client-kinesis';
+import {
   CreateAliasCommand,
   CreateKeyCommand,
   DescribeKeyCommand,
@@ -19,7 +25,7 @@ import {
 } from '@aws-sdk/client-kms';
 import { Client } from 'pg';
 
-import type { LocalResourceTable } from './types.js';
+import type { LocalResourceKinesisStream, LocalResourceTable } from './types.js';
 
 const LOCALSTACK_ENDPOINT = process.env['LOCALSTACK_ENDPOINT'] ?? 'http://localhost:4566';
 const DSQL_HOST = process.env['DSQL_LOCAL_HOST'] ?? 'localhost';
@@ -34,6 +40,12 @@ const ddb = new DynamoDBClient({
 });
 
 const sqs = new SQSClient({
+  endpoint: LOCALSTACK_ENDPOINT,
+  region: REGION,
+  credentials: LOCAL_CREDS,
+});
+
+const kinesis = new KinesisClient({
   endpoint: LOCALSTACK_ENDPOINT,
   region: REGION,
   credentials: LOCAL_CREDS,
@@ -127,6 +139,26 @@ interface LocalResourceQueue {
   localName: string;
 }
 
+/** Created and waited for: a stream takes a moment to become ACTIVE, and readers need it to be. */
+async function createStream(stream: LocalResourceKinesisStream) {
+  try {
+    await kinesis.send(
+      new CreateStreamCommand({ StreamName: stream.localName, ShardCount: stream.shardCount }),
+    );
+    await waitUntilStreamExists(
+      { client: kinesis, maxWaitTime: 60 },
+      { StreamName: stream.localName },
+    );
+    console.log(`  created stream ${stream.localName}`);
+  } catch (err) {
+    if (err instanceof StreamInUseException) {
+      console.log(`  stream ${stream.localName} already exists`);
+      return;
+    }
+    throw err;
+  }
+}
+
 interface LocalResourceDsqlTable {
   type: 'dsql-table';
   localName: string;
@@ -169,19 +201,27 @@ async function main() {
   const samOutDir =
     process.env['SAM_OUT_DIR'] ??
     path.join(path.dirname(fileURLToPath(import.meta.url)), '.aws-sam');
-  const manifestPath = path.join(samOutDir, 'local-resources.json');
-  if (!fs.existsSync(manifestPath)) {
+  // One per app: `dev sam:start` keeps several apps' lists apart (local-resources-<n>.json).
+  const manifests = fs.existsSync(samOutDir)
+    ? fs.readdirSync(samOutDir).filter((file) => /^local-resources(-\d+)?\.json$/.test(file))
+    : [];
+  if (manifests.length === 0) {
     console.log('No local-resources.json found — run dev sam:synth first.');
     return;
   }
 
-  const lines = fs.readFileSync(manifestPath, 'utf-8').split(/\r?\n/).filter(Boolean);
+  const lines = manifests.flatMap((file) =>
+    fs.readFileSync(path.join(samOutDir, file), 'utf-8').split(/\r?\n/).filter(Boolean),
+  );
   const resources = lines.map((line) => JSON.parse(line) as { type: string });
 
   const dynamoTables = resources.filter((r): r is LocalResourceTable => r.type === 'table');
   const queues = resources.filter((r): r is LocalResourceQueue => r.type === 'sqs-queue');
   const keys = resources.filter((r): r is LocalResourceKey => r.type === 'kms-key');
   const dsqlTables = resources.filter((r): r is LocalResourceDsqlTable => r.type === 'dsql-table');
+  const streams = resources.filter(
+    (r): r is LocalResourceKinesisStream => r.type === 'kinesis-stream',
+  );
 
   console.log('Waiting for LocalStack...');
   await waitFor('LocalStack', () => ddb.send(new ListTablesCommand()));
@@ -209,6 +249,11 @@ async function main() {
   if (queues.length > 0) {
     console.log('Provisioning SQS queues...');
     for (const queue of queues) await createQueue(queue);
+  }
+
+  if (streams.length > 0) {
+    console.log('Provisioning Kinesis streams...');
+    for (const stream of streams) await createStream(stream);
   }
 
   if (dsqlTables.length > 0) {

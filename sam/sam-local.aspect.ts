@@ -9,6 +9,7 @@ import { Code, Function as LambdaFunction, type CfnFunction } from 'aws-cdk-lib/
 import type { Asset } from 'aws-cdk-lib/aws-s3-assets';
 import { type CfnTable, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { type CfnQueue, Queue } from 'aws-cdk-lib/aws-sqs';
+import { type CfnStream, Stream } from 'aws-cdk-lib/aws-kinesis';
 import { type CfnKey, Key } from 'aws-cdk-lib/aws-kms';
 
 import type {
@@ -16,6 +17,7 @@ import type {
   SharedAssetCachedS3,
   LocalResourceSharedEnv,
   SamMigratorOptions,
+  LocalResourceKinesisStream,
 } from './types.js';
 
 const WRAPPER_SCOPE_ID = 'SAMWrapperCode';
@@ -52,6 +54,7 @@ export class SAMLocalAspect implements IAspect {
   private assetPath?: string;
   private collectedTables: LocalResourceTable[] = [];
   private collectedQueues: Map<string, string> = new Map();
+  private collectedStreams: LocalResourceKinesisStream[] = [];
   private collectedDsqlSchemas: { type: 'dsql-table'; localName: string; schemaSql: string }[] = [];
   private collectedKeys: { type: 'kms-key'; localName: string }[] = [];
   private repoRoot: string;
@@ -96,6 +99,10 @@ export class SAMLocalAspect implements IAspect {
     if (node instanceof Queue) {
       this.collectQueue(node);
     }
+
+    if (node instanceof Stream) {
+      this.collectStream(node);
+    }
   }
 
   private ensureShortWrapperPath(): string {
@@ -114,6 +121,7 @@ export class SAMLocalAspect implements IAspect {
       ...this.collectedTables,
       ...this.collectedDsqlSchemas,
       ...this.collectedKeys,
+      ...this.collectedStreams,
       ...[...this.collectedQueues.entries()].map(([, url]) => ({
         type: 'sqs-queue' as const,
         // oxlint-disable-next-line typescript/no-non-null-assertion
@@ -182,6 +190,16 @@ export class SAMLocalAspect implements IAspect {
     // {Ref: QueueLogicalId} to just the logical ID (not a URL).
   }
 
+  /** A Kinesis stream, named by its logical id locally, created by init-local-resources. */
+  private collectStream(node: Stream) {
+    const cfn = node.node.defaultChild as CfnStream;
+    const localName = Stack.of(cfn).getLogicalId(cfn);
+    cfn.addPropertyOverride('Name', localName);
+    // On-demand streams have no shard count; one shard is plenty locally.
+    const shardCount = typeof cfn.shardCount === 'number' ? cfn.shardCount : 1;
+    this.collectedStreams.push({ type: 'kinesis-stream', localName, shardCount });
+  }
+
   private collectQueue(node: Queue) {
     const cfn = node.node.defaultChild as CfnQueue;
     const stack = Stack.of(cfn);
@@ -203,13 +221,26 @@ export class SAMLocalAspect implements IAspect {
     const cfn = node.node.defaultChild as CfnFunction;
     const s3 = this.getSharedS3(Stack.of(node));
     const assetPath = this.getWrapperAssetPath(Stack.of(node));
+    // Locally the runtime logs text: in JSON format it wraps each console line,
+    // Powertools' pretty-printed entries included, in an escaped JSON string.
+    // Its application log level carries over as Powertools' own.
+    const logLevel = (cfn.loggingConfig as CfnFunction.LoggingConfigProperty | undefined)
+      ?.applicationLogLevel;
+    cfn.addPropertyDeletionOverride('LoggingConfig');
     const env: Record<string, string> = {
+      // Local defaults a package's sharedEnv can override: Powertools' dev mode
+      // pretty-prints each log entry across lines, readable in the sam:start
+      // terminal. (TZ, reserved by Lambda and refused by CloudFormation, is set
+      // inside the function instead - see wrapper.mjs and lambda-build.ts.)
+      POWERTOOLS_DEV: 'true',
+      ...(typeof logLevel === 'string' ? { POWERTOOLS_LOG_LEVEL: logLevel } : {}),
       ...this.sharedEnv,
       TARGET_HANDLER: samSourceEntry,
       AWS_ENDPOINT_URL_DYNAMODB: 'http://localstack:4566',
       AWS_ENDPOINT_URL_SQS: 'http://localstack:4566',
       AWS_ENDPOINT_URL_S3: 'http://localstack:4566',
       AWS_ENDPOINT_URL_KMS: 'http://localstack:4566',
+      AWS_ENDPOINT_URL_KINESIS: 'http://localstack:4566',
       DSQL_LOCAL_ENDPOINT: 'sam-dsql-emulator',
     };
 

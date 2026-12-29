@@ -106,7 +106,8 @@ describe('applyExtend', () => {
     expect(order.indexOf('generate-a')).toBe(order.indexOf('generate-b') - 1);
     // dev-bruno first, so a spec a package hook regenerates is the one it reads.
     expect(order.indexOf('generate-b')).toBe(order.indexOf('dev-bruno') - 1);
-    expect(order.indexOf('dev-bruno')).toBe(order.indexOf('dev-format') - 1);
+    expect(order.indexOf('dev-bruno')).toBe(order.indexOf('dev-docs-arch') - 1);
+    expect(order.indexOf('dev-docs-arch')).toBe(order.indexOf('dev-format') - 1);
     expect(order.indexOf('actionlint')).toBeLessThan(order.indexOf('generate-a'));
   });
 
