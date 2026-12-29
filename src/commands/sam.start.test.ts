@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBin } from '../lib/testing/fake-bin.js';
@@ -29,6 +30,18 @@ import { info, warn } from '../lib/log.js';
 import { SAM_USAGE, runSamMigrate, runSamStart } from './sam.js';
 
 let root: string;
+
+/** A port nothing is listening on. */
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() =>
+        resolve(typeof address === 'object' && address !== null ? address.port : 0),
+      );
+    });
+  });
 let bin: string;
 
 /** A Lambda the SAM aspect wrapped, optionally marked as a migrator. */
@@ -90,7 +103,7 @@ function fakeSam(): () => { args: string[]; event?: unknown }[] {
   return () => (existsSync(log) ? (JSON.parse(readFileSync(log, 'utf8')) as never) : []);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   root = realpathSync(mkdtempSync(join(tmpdir(), 'dev-sam-start-')));
   bin = join(root, 'path-bin');
@@ -105,13 +118,9 @@ beforeEach(() => {
   );
   fakeBin(join(bin, 'docker'));
   vi.stubEnv('PATH', `${bin}${delimiter}${process.env['PATH'] ?? ''}`);
-  for (const name of [
-    'AWS_DEFAULT_REGION',
-    'AWS_REGION',
-    'SAM_PORT',
-    'FAKE_SAM_RESPONSE',
-    'FAKE_SAM_STATUS',
-  ]) {
+  // A free port: sam:start refuses one already in use (say, a real `sam:start`).
+  vi.stubEnv('SAM_PORT', String(await freePort()));
+  for (const name of ['AWS_DEFAULT_REGION', 'AWS_REGION', 'FAKE_SAM_RESPONSE', 'FAKE_SAM_STATUS']) {
     vi.stubEnv(name, undefined);
   }
 });
@@ -133,6 +142,8 @@ describe('runSamStart', () => {
       ApiFn: lambda(),
     });
     const calls = fakeSam();
+    // From .env, so not the free port the environment would otherwise set.
+    vi.stubEnv('SAM_PORT', undefined);
     writeFileSync(join(root, '.env'), 'SAM_PORT=3100\n');
 
     expect(await runSamStart([], { cwd: root })).toBe(0);
@@ -157,7 +168,7 @@ describe('runSamStart', () => {
 
     expect(calls().map((c) => c.args[1])).toEqual(['start-api']);
     expect(calls()[0]?.args).toEqual(
-      expect.arrayContaining(['--warm-containers', 'EAGER', '--port', '3000']),
+      expect.arrayContaining(['--warm-containers', 'EAGER', '--port', process.env['SAM_PORT']]),
     );
   });
 

@@ -20,6 +20,12 @@ export interface LocalResourceSQSQueue {
   localName: string;
 }
 
+export interface LocalResourceKinesisStream {
+  type: 'kinesis-stream';
+  localName: string;
+  shardCount: number;
+}
+
 export type LocalResourceSharedEnv = Record<string, string>;
 
 /**

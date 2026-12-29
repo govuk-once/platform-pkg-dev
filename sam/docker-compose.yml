@@ -14,7 +14,7 @@ services:
     ports:
       - 4566:4566
     environment:
-      SERVICES: dynamodb,sqs,s3,kms
+      SERVICES: dynamodb,sqs,s3,kms,kinesis
     healthcheck:
       test: ['CMD-SHELL', 'curl -sf http://localhost:4566/_localstack/health | grep -q running']
       interval: 5s
@@ -25,6 +25,10 @@ services:
     image: ghcr.io/dreamescaper/dsql-emulator:0.3.0@sha256:cca8369d60a294190ded14b31d81c8290e409e25d13d04e509c7b0ecf46b9316
     container_name: sam-dsql-emulator
     networks: [sam-local]
+    # Logical decoding, so `dev sam:start` can turn row changes into CDC records
+    # on a local Kinesis stream, as DSQL's change data capture does in AWS. The
+    # image's entrypoint passes these arguments on to postgres.
+    command: ['postgres', '-c', 'wal_level=logical']
     ports:
       - 5432:5432
     healthcheck:

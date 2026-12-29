@@ -72,5 +72,9 @@ describe('buildHandlers', () => {
     // Local imports are bundled; the undeclared AWS SDK is left to the Lambda runtime.
     expect(code).toContain('hello ');
     expect(code).toContain('require("@aws-sdk/client-kms")');
+    // Runs before the handler: UTC in place of SAM's unresolvable TZ=:/etc/localtime.
+    expect(
+      code.startsWith("if (process.env.TZ === ':/etc/localtime') process.env.TZ = 'UTC';"),
+    ).toBe(true);
   });
 });

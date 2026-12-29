@@ -1,12 +1,19 @@
 import { spawnSync } from 'node:child_process';
+import { Client } from 'pg';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { bold, dim, fail, info, ok, step, warn } from '../lib/log.js';
 import { buildHandlers } from '../lib/lambda-build.js';
 import { withPackageBins } from '../lib/package-bins.js';
+import { findCdcStream } from '../lib/dsql-cdc.js';
+import { envValue } from '../lib/env.js';
+import { runPollers, type PollerLog } from '../lib/event-pollers.js';
+import { findEventSources, type EventSource } from '../lib/event-sources.js';
+import { localAws, localKinesis, putStreamRecords, startLambdaInvoke } from '../lib/local-aws.js';
+import { portInUse, runCdcBridge, startProcess, waitForHttp } from '../lib/sam-runtime.js';
 import { DEFAULT_SAM_PORT, samPort } from '../lib/sam-local.js';
 import { findMigrators, invokeError } from '../lib/sam-migrators.js';
 import type { RunContext } from './run.js';
@@ -20,17 +27,19 @@ const SAM_DIST_DIR = fileURLToPath(new URL('../sam/', import.meta.url));
 export const SAM_USAGE = `${bold('dev sam:<command>')} - local Lambda development with SAM + LocalStack
 
 Usage
-  dev sam:synth [entry] [options]  Synthesise the SAM app (default: <dir>/bin/sam.app.ts)
-  dev sam:start [entry] [options]  Start LocalStack + SAM local API (synth → up → sam local)
-  dev sam:migrate       [options]  Re-run the migrator Lambdas against the running stack
-  dev sam:stop          [options]  Tear down LocalStack and clean up Lambda containers
+  dev sam:synth [entry...] [options]  Synthesise the SAM app (default: <dir>/bin/sam.app.ts)
+  dev sam:start [entry...] [options]  Start LocalStack + SAM local API (synth → up → sam local)
+  dev sam:migrate          [options]  Re-run the migrator Lambdas against the running stack
+  dev sam:stop             [options]  Tear down LocalStack and clean up Lambda containers
 
 Examples
   dev sam:start
   dev sam:synth cdk/bin/decoupled.app.ts
+  dev sam:start cdk/bin/main.app.ts cdk/bin/decoupled.app.ts --built
 
-The entry is relative to the package. Without one, bin/sam.app.ts in the CDK
-directory is used if it exists, else cdk.json's app.
+Entries are relative to the package; several run together as one local stack.
+Without one, bin/sam.app.ts in the CDK directory is used if it exists, else
+cdk.json's app.
 
 Options
   --dir <name>  CDK directory, relative to the package (default: cdk)
@@ -49,6 +58,19 @@ ${dim('`dev cdk:init --sam`). Each NodejsFunction runs from its own entry; any o
 ${dim('Lambda needs sam:source-entry metadata naming its handler file.')}
 
 The API listens on SAM_PORT, from the environment or .env (default ${DEFAULT_SAM_PORT}).
+sam:start refuses to start while that port is in use, rather than rebuild the
+code another sam:start is serving.
+
+Streams and queues
+  Lambdas fed by a Kinesis stream or SQS queue (event source mappings) are
+  served by \`sam local start-lambda\` on SAM_LAMBDA_PORT (default 3001), and
+  sam:start delivers to them as the Lambda service does: batch size, reported
+  item failures, bisecting, retry limits and on-failure destinations.
+
+Local CDC
+  A Kinesis stream that a role assumed by dsql.amazonaws.com may write to is
+  DSQL's CDC target: sam:start puts every row change in the DSQL emulator on it,
+  read from the emulator's write-ahead log, from just after the migrators.
 
 Migrators
   A Lambda with sam:migrator metadata is never served
@@ -120,34 +142,57 @@ export async function runSamSynth(argv: readonly string[], context: RunContext):
 
   const cdkArgs = ['synth', '-o', samOut, '--path-metadata', 'false'];
 
-  // The SAM app (bin/sam.app.ts, from `dev cdk:init --sam`) by default; a named
-  // entry if given; otherwise cdk.json's own app. All run through `dev cdk:app`.
+  // The SAM app (bin/sam.app.ts, from `dev cdk:init --sam`) by default; the named
+  // entries if given - several apps run together, e.g. main.app.ts and
+  // decoupled.app.ts; otherwise cdk.json's own app. All run through `dev cdk:app`.
   const samApp = join(target, 'bin', 'sam.app.ts');
-  let entry: string | undefined;
-  if (positionals[0] === undefined) {
-    if (existsSync(samApp)) {
-      entry = samApp;
-    }
-  } else {
-    entry = join(context.cwd, positionals[0]);
+  const named = positionals.map((entry) => join(context.cwd, entry));
+  const entries: (string | undefined)[] =
+    named.length > 0 ? named : [existsSync(samApp) ? samApp : undefined];
+  for (const entry of entries) {
+    if (entry !== undefined && !existsSync(entry)) fail(`Entry file does not exist at: ${entry}`);
   }
 
+  // Each app synthesises into the same directory: their stacks are merged below.
+  // Each also writes its local resources to local-resources.json, so that is
+  // kept per app - init-local-resources reads every local-resources*.json.
+  for (const [index, entry] of entries.entries()) {
+    const status = synthApp(cdk, [...cdkArgs], entry, target, context.cwd);
+    if (status !== 0) return status;
+    const manifest = join(samOut, 'local-resources.json');
+    if (entries.length > 1 && existsSync(manifest)) {
+      await rename(manifest, join(samOut, `local-resources-${index + 1}.json`));
+    }
+  }
+
+  ok(`Synthesised to ${join(values.dir ?? 'cdk', '.aws-sam')}`);
+  await prepareLocalTemplate(samOut, values.built === true ? context.cwd : undefined);
+  return 0;
+}
+
+/** Runs `cdk synth` for one app - an entry through `dev cdk:app`, or cdk.json's own. */
+function synthApp(
+  cdk: string,
+  cdkArgs: string[],
+  entry: string | undefined,
+  target: string,
+  cwd: string,
+): number {
   if (entry === undefined) {
     step('Synthesising with SAM_LOCAL=true (cdk.json app)');
   } else {
-    if (!existsSync(entry)) fail(`Entry file does not exist at: ${entry}`);
     // Relative to the CDK directory, which is where cdk runs the app, and unquoted:
     // cdk does not honour quotes in --app, the same as cdk.json's own command.
-    const dev = relative(target, join(context.cwd, 'node_modules', '.bin', 'dev'));
+    const dev = relative(target, join(cwd, 'node_modules', '.bin', 'dev'));
     cdkArgs.push('--app', `${dev} cdk:app ${relative(target, entry)}`);
-    step(`Synthesising with SAM_LOCAL=true using ${relative(context.cwd, entry)}`);
+    step(`Synthesising with SAM_LOCAL=true using ${relative(cwd, entry)}`);
   }
 
   const result = spawnSync(cdk, cdkArgs, {
     cwd: target,
     stdio: 'inherit',
     // The package's bins on PATH, so cdk.json's app command (say `tsx ...`) is found.
-    env: withPackageBins(context.cwd, {
+    env: withPackageBins(cwd, {
       ...process.env,
       // An app that takes its stack env from these (e.g. a deploy app's
       // region-specific resources) synthesises without credentials; a region
@@ -156,16 +201,12 @@ export async function runSamSynth(argv: readonly string[], context: RunContext):
         process.env['AWS_DEFAULT_REGION'] ?? process.env['AWS_REGION'] ?? SAM_REGION,
       AWS_REGION: process.env['AWS_REGION'] ?? process.env['AWS_DEFAULT_REGION'] ?? SAM_REGION,
       SAM_LOCAL: 'true',
-      SAM_REPO_ROOT: context.cwd,
+      SAM_REPO_ROOT: cwd,
     }),
   });
 
   if (result.error !== undefined) fail(`Failed to run cdk synth: ${result.error.message}`);
-  if ((result.status ?? 1) !== 0) return result.status ?? 1;
-
-  ok(`Synthesised to ${join(values.dir ?? 'cdk', '.aws-sam')}`);
-  await prepareLocalTemplate(samOut, values.built === true ? context.cwd : undefined);
-  return 0;
+  return result.status ?? 1;
 }
 
 const COMBINED_TEMPLATE = 'sam-combined.template.json';
@@ -297,6 +338,16 @@ export async function runSamStart(argv: readonly string[], context: RunContext):
 
   const target = cdkDir(context.cwd, values.dir);
 
+  // Before anything is rebuilt: a second sam:start would replace the code the
+  // first is serving (cdk/.aws-sam) and restart its LocalStack and database.
+  const port = samPort(context.cwd);
+  if (await portInUse(port)) {
+    fail(
+      `Port ${port} is already in use - is another \`dev sam:start\` running?`,
+      'Stop it first (Ctrl+C in its terminal, then `dev sam:stop`), or set SAM_PORT for a different port.',
+    );
+  }
+
   // Synth (argv gets forwarded cleanly containing any entry positional args)
   const synthResult = await runSamSynth(argv, context);
   if (synthResult !== 0) return synthResult;
@@ -340,12 +391,98 @@ export async function runSamStart(argv: readonly string[], context: RunContext):
     }
   }
 
-  // SAM local start-api
   const sam = resolveSamCli();
-  const port = samPort(context.cwd);
+  const templateJson = JSON.parse(readFileSync(template, 'utf8')) as CfnTemplate;
+  const warm = values.built === true ? ['--warm-containers', 'EAGER'] : [];
+  const controller = new AbortController();
+  const background: Promise<unknown>[] = [];
+  const stopping: (() => Promise<unknown>)[] = [];
+
+  // Streams and queues: `start-api` never polls them, so start-lambda serves the
+  // functions and the pollers deliver to them, as the Lambda service would.
+  const sources = findEventSources(templateJson);
+  if (sources.length > 0) {
+    const lambdaPort = samLambdaPort(context.cwd);
+    if (await portInUse(lambdaPort)) {
+      fail(
+        `Port ${lambdaPort} (for the stream and queue consumers) is already in use.`,
+        'Set SAM_LAMBDA_PORT for a different port.',
+      );
+    }
+    step(`Starting SAM local Lambda service on port ${lambdaPort}`);
+    const lambda = startProcess(
+      sam,
+      [
+        'local',
+        'start-lambda',
+        '-t',
+        template,
+        '--docker-network',
+        'sam-local',
+        '--region',
+        SAM_REGION,
+        '--port',
+        String(lambdaPort),
+        ...warm,
+      ],
+      { cwd: context.cwd, env: samCliEnv() },
+    );
+    stopping.push(async () => {
+      lambda.child.kill('SIGINT');
+      return lambda.exited;
+    });
+    const lambdaUrl = `http://127.0.0.1:${lambdaPort}`;
+    if (!(await waitForHttp(lambdaUrl, { signal: controller.signal }))) {
+      warn('SAM local Lambda service did not start - streams and queues will not be delivered.');
+    } else {
+      for (const source of sources) info(dim(`  ${sourceLabel(source)}`));
+      background.push(
+        runPollers(sources, {
+          aws: localAws(),
+          invoke: startLambdaInvoke(lambdaUrl),
+          log: pollerLog,
+          signal: controller.signal,
+        }),
+      );
+    }
+  }
+
+  // DSQL change data capture, locally: row changes in the emulator become records
+  // on the stream DSQL would publish them to. Started after the migrators, so
+  // only the API's own writes are captured.
+  const cdcStream = findCdcStream(templateJson);
+  if (cdcStream !== undefined) {
+    const db = new Client({
+      host: '127.0.0.1',
+      port: 5432,
+      database: 'postgres',
+      user: 'admin',
+      password: 'local', // pragma: allowlist secret
+      ssl: false,
+    });
+    try {
+      await db.connect();
+      const kinesis = localKinesis();
+      info(dim(`  DSQL changes -> ${cdcStream} (local CDC)`));
+      background.push(
+        runCdcBridge({
+          db,
+          put: (records) => putStreamRecords(kinesis, cdcStream, records),
+          log: (records) =>
+            info(`${dim('cdc')} ${records.length} change(s) -> ${cdcStream}: ${summary(records)}`),
+          onError: (error) =>
+            warn(`Local CDC: ${error instanceof Error ? error.message : String(error)}`),
+          signal: controller.signal,
+        }).finally(() => db.end()),
+      );
+    } catch (error) {
+      warn(`Local CDC not started: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   step(`Starting SAM local API on port ${port}`);
   info(dim('  Press Ctrl+C to stop'));
-  const samResult = spawnSync(
+  const api = startProcess(
     sam,
     [
       'local',
@@ -358,13 +495,53 @@ export async function runSamStart(argv: readonly string[], context: RunContext):
       SAM_REGION,
       '--port',
       String(port),
-      // Built bundles do not change between requests, so keep each container warm.
-      ...(values.built === true ? ['--warm-containers', 'EAGER'] : []),
+      ...warm,
     ],
-    { cwd: context.cwd, stdio: 'inherit', env: samCliEnv() },
+    { cwd: context.cwd, env: samCliEnv() },
   );
 
-  return samResult.status ?? 1;
+  // Ctrl+C reaches every process in the terminal's group: SAM stops itself, and
+  // this waits for it rather than exiting under it.
+  const stop = () => controller.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  const status = await api.exited;
+  controller.abort();
+  await Promise.allSettled(stopping.map((stopOne) => stopOne()));
+  await Promise.allSettled(background);
+  process.off('SIGINT', stop);
+  process.off('SIGTERM', stop);
+  return status;
+}
+
+/** Where `sam local start-lambda` listens: SAM_LAMBDA_PORT from the environment or .env, else 3001. */
+function samLambdaPort(cwd: string): number {
+  const port = Number(envValue('SAM_LAMBDA_PORT', cwd) ?? '3001');
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 3001;
+}
+
+function sourceLabel(source: EventSource): string {
+  return source.kind === 'kinesis'
+    ? `${source.streamId} -> ${source.functionId} (Kinesis, batches of ${source.batchSize})`
+    : `${source.queueId} -> ${source.functionId} (SQS, batches of ${source.batchSize})`;
+}
+
+const pollerLog: PollerLog = {
+  delivered: (source, count) => {
+    if (count > 0)
+      info(`${dim(source.kind)} ${sourceLabel(source).split(' (')[0]}: ${count} delivered`);
+  },
+  failed: (source, message) => warn(`${sourceLabel(source).split(' (')[0]}: ${message}`),
+};
+
+/** "2 INSERT linked_identifiers, 1 DELETE identifier_attributes". */
+function summary(records: readonly { operation: string; table: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { operation, table } of records) {
+    const key = `${operation} ${table}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([key, count]) => `${count} ${key}`).join(', ');
 }
 
 export async function runSamStop(argv: readonly string[], _context: RunContext): Promise<number> {

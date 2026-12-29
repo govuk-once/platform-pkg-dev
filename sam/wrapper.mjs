@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
+// SAM's Lambda image sets TZ=:/etc/localtime, which Powertools' Logger (and Intl)
+// cannot resolve, so it warns on every cold start and falls back to UTC. Set UTC
+// before the handler loads. TZ is a Lambda reserved variable, so it cannot be set
+// in the template; the deployed runtime sets TZ=:UTC itself.
+if (process.env.TZ === ':/etc/localtime') process.env.TZ = 'UTC';
+
 const require = createRequire(import.meta.url);
 const Module = require('module');
 
